@@ -1263,9 +1263,14 @@ gives the same view.
 **Seven degrees of freedom**: the camera's direction from its target (2), its distance (1),
 its aim (2), its roll (1) and its lens (1). The lens is asked or kept. The distance is asked,
 as radii, an altitude or a distance, or as the target's angular size or share of the view; for
-a horizon it is the lowest the camera comes; otherwise it is the perspective distance a
-selection keeps, so the target shows at the size the view had. The rest falls to closed forms,
-a request at a time.
+a horizon it is the lowest the camera comes. With a body smaller than the target placed first,
+it is where the two are side by side, each as far from the camera: kept, a moon farther from
+its planet than the camera is could be placed only behind the planet, small, and seen from
+wherever that puts the camera, often the night side. Otherwise it is the perspective distance a
+selection keeps, so the target shows at the size the view had, but with a larger body placed
+first no smaller than that body shows behind it: so the smaller of two bodies stands in front
+and the larger behind it, to one side, even from a view far off. The rest falls to closed
+forms, a request at a time.
 
 - **Where the camera is.** Each request on it puts the camera's direction from the target on a
   circle. A latitude is a cone about the target's axis, a longitude a meridian, and the
@@ -1274,20 +1279,27 @@ a request at a time.
   places are apart: the camera is on a spindle torus through both (Lino and Christie's "toric
   space", 2015), which the sphere of the distance cuts in a circle about the body's direction
   whose size the law of sines gives — two circles, where the body may be nearer than the
-  target or beyond it. A body placed above a horizon is at an elevation above level that its
-  place gives in a view pitched to the horizon, or its `elevation_deg` gives: a cone about its
-  direction, parallax included, whose size a quadratic gives. Two circles fix the direction
-  where they cross. The ground below is asked first, then the bodies in their order, then the
-  light; a third request is met only as it falls.
+  target or beyond it, and side by side the one where it is as far. A body named without a
+  place is as far from the target as one across the view from it. A body placed above a
+  horizon is at an elevation above level that its place gives in a view pitched to the
+  horizon, or its `elevation_deg` gives: a cone about its direction, parallax included, whose
+  size a quadratic gives. Two circles fix the direction where they cross. The ground below is
+  asked first, then the bodies in their order, then the light; a third request is met only as
+  it falls.
 - **What is left free** — an angle around one circle, a choice among crossings, or with
   nothing asked of where the camera is, the whole sphere — goes to a scan: the target sunlit
   where the camera sees it (the ground below a disc, the horizon ahead), every body asked for
   in sight and not behind the target's disc, and the least move from the camera's direction
   now.
 - **The look.** Without a horizon, the camera aims the target's center at its place and rolls
-  the first body placed onto its own: one rotation maps the two rays onto the two directions.
-  Without a second body it rolls to put the target's north or its sunlit side where asked, or
-  else keeps up locked, turned as its keys turn it. For a horizon, it pitches from level until
+  the first body given a place onto its own: one rotation maps the two rays onto the two
+  directions. Without one it rolls to put the target's north or its sunlit side where asked, or
+  else doesn't roll: up stays level to the tracking frame's north, turned as its keys turn it,
+  and a body named without a place falls where that puts it, as far from the target as a place
+  across the view. Exactly placed, a body would cost a roll nobody asked for, and with it the
+  up lock. Side by side, with neither the target nor the first body given a place, the camera
+  aims between the two, which sit either side of the center as far apart as the places left
+  and right, at whatever angle up gives them. For a horizon, it pitches from level until
   the ray up the middle of the view meets the limb, a cone the dip below level, where asked,
   rolls to the tilt asked, and turns about the vertical to put the first body across the view
   where asked.
@@ -1299,19 +1311,30 @@ composer corrects the distance by the disc's area and the light by a secant step
 and measures again, up to five times. Bodies are placed at orbit precision from the target's
 center (`IVBody.get_offset_to()`), wherever the camera is when the view is asked for.
 
-**Up lock** levels the camera to its tracking frame's north, not to the local vertical. A view
-that needs roll from that north — a level horizon facing anywhere but along the frame's
-meridian, a second body off the target's vertical, the target's north or sunlit side placed —
-leaves up unlocked; any other view locks it. A roll under 0.057° counts as none: a framing
-reports the target's north to 0.1°, and one read back from an up-locked view would otherwise
-ask a roll of up to 0.05° and come back unlocked.
+**Tracking and up lock** are the camera's, kept unless asked. A view is composed in the frame
+the camera tracks where it puts it: the tracking last selected, or the ecliptic beyond
+`IVCamera.force_ecliptic_range`, which rules out the others (`IVCamera.get_tracking_at()`).
+A tracking asked is selected only where the camera wouldn't track it anyway, so a framing
+read back from a far view, which reads the ecliptic, leaves the selection as it was; one
+ruled out at the distance comes back unmet. Up lock levels the camera to its tracking frame's
+north, not to the local vertical. Only what a view asks for rolls the camera from that north
+— a level horizon facing anywhere but along the frame's meridian, a body placed off the
+target's vertical, the target's north or sunlit side placed — and that unlocks up; nothing
+else locks or unlocks it. A roll under 0.057° counts as none: a framing reports the target's
+north to 0.1°, and one read back from an up-locked view would otherwise ask a roll of up to
+0.05° and come back unlocked.
 
 **Accuracy.** Composed at the Moon, Earth, Mars, Jupiter and Saturn — the Moon's horizon with
 Earth or the Sun placed above it, a body placed and sized, a crescent lit from one side, two
-bodies placed together, a latitude, the target's north up, a tilted horizon, and a framing
+bodies placed together, side by side (Saturn and Titan, Earth and Mars, Io and Europa, Mars
+and Phobos) or the smaller in front (the Moon before Earth or the Sun, Titan before Saturn,
+from nearby and from 2 au), a latitude, the target's north up, a tilted horizon, and a framing
 read back — every request was met. Bodies fell at their places to the measurement's rounding,
 0.0001 of the frame's half-width; horizons at their height and tilt exactly; an elevation to
-0.01°; a share of the view or a lit share to 0.003. A framing read back moved bodies by at
+0.01°; a share of the view or a lit share to 0.003; two bodies side by side as far from the
+camera to 1 part in 10,000, and two framed about the center to 0.0004. Each view left the
+camera's tracking selection and up lock as they were unless asked, 2 au out and after reading
+back a framing from there as nearby. A framing read back moved bodies by at
 most 0.0014, from the rounding of the north it was read with. The view measured in the frame
 the request was made matched the view at rest exactly, from the system view 70 au out as from
 nearby. A request takes 20 to 35 ms.

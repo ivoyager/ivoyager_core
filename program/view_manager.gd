@@ -327,14 +327,17 @@ func get_view_framing(max_bodies := 12) -> Dictionary:
 ## target if left out); its distance, as [code]radii[/code] or
 ## [code]distance_km[/code] from the target's center or [code]altitude_km[/code]
 ## above its surface (if left out, the target keeps the size on screen a
-## selection gives it); where over it, as [code]latitude_deg[/code] and
-## [code]longitude_deg[/code] of the ground below; its look, as
+## selection gives it, but no smaller than a larger body placed first, which
+## shows behind it; with a smaller body placed first, the camera stands back
+## until the two are side by side); where over it, as [code]latitude_deg[/code]
+## and [code]longitude_deg[/code] of the ground below; its look, as
 ## [code]pitch_deg[/code] above (+) or below (-) level and
 ## [code]heading_deg[/code], a compass bearing, or as [code]north_deg[/code], the
 ## target's north on screen, counterclockwise from up; [code]tracking[/code]
 ## ([code]"ground"[/code], [code]"orbit"[/code] or [code]"ecliptic"[/code]) and
-## [code]up_locked[/code]; the lens, as [code]focal_length_mm[/code] or
-## [code]field_of_view_deg[/code].[br][br]
+## [code]up_locked[/code], each kept if left out (only a view that asks for roll
+## unlocks up); the lens, as [code]focal_length_mm[/code] or
+## [code]field_of_view_deg[/code], kept if left out.[br][br]
 ##
 ## [code]horizon[/code]: where the target's horizon crosses the middle of the
 ## view, as [code]y[/code] or a [code]zone[/code] ([code]"bottom"[/code] if
@@ -350,7 +353,10 @@ func get_view_framing(max_bodies := 12) -> Dictionary:
 ## [code]lit_fraction[/code], the share of its disc that is sunlit, and
 ## [code]lit_from[/code], the direction of its sunlit side, a zone other than
 ## [code]"center"[/code]. A body named without a place goes where it shows:
-## above the horizon, or across the view from the target.[br][br]
+## above the horizon, or as far from the target as across the view, wherever the
+## camera's up puts it; side by side, with the target given no place either,
+## the two sit either side of the center. A place given rolls the camera to put
+## a body there.[br][br]
 ##
 ## Where over the target the camera goes is set by what is asked first: the
 ## ground below, then the bodies in their order, then the light. It meets two

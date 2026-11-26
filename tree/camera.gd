@@ -387,6 +387,18 @@ func get_min_distance(to_node3d: Node3D) -> float:
 	return _convert_perspective_dist(MIN_DIST_RADII_METERS, _get_node3d_camera_radius(to_node3d))
 
 
+## Returns the tracking flag ([enum CameraFlags]) the camera takes at
+## [param distance] from its target with [param track_flag] selected, or the
+## tracking last selected if 0: that one, or ecliptic tracking where
+## [member force_ecliptic_range] rules it out.
+func get_tracking_at(distance: float, track_flag := 0) -> int:
+	if !track_flag:
+		track_flag = _selected_track_flags
+	if _is_tracking_disabled(track_flag, _get_disabled_flags_at(distance)):
+		return CameraFlags.CAMERAFLAGS_TRACK_ECLIPTIC
+	return track_flag
+
+
 ## If a GUI selection change is also needed, use [method IVCameraHandler.move_to]
 ## instead. Null or null-equivilant args tell the camera to keep its current value.
 ## For this purpose, individual -INF elements in Vector3 args are treated as
@@ -1004,7 +1016,11 @@ func _convert_perspective_dist(persp_dist: float, radius: float) -> float:
 func _get_disabled_flags(persp_dist: float, radius: float) -> int:
 	if force_ecliptic_range <= 0.0:
 		return 0
-	if _convert_perspective_dist(persp_dist, radius) <= force_ecliptic_range:
+	return _get_disabled_flags_at(_convert_perspective_dist(persp_dist, radius))
+
+
+func _get_disabled_flags_at(distance: float) -> int:
+	if force_ecliptic_range <= 0.0 or distance <= force_ecliptic_range:
 		return 0
 	return (CameraDisabledFlags.CAMERADISABLEDFLAGS_TRACK_GROUND
 			| CameraDisabledFlags.CAMERADISABLEDFLAGS_TRACK_ORBIT)

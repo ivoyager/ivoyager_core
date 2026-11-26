@@ -92,8 +92,8 @@ var _reasons: Dictionary[String, String] = {} # why a key isn't met, where known
 
 # what the request asks
 var _target: IVBody
-var _tracking_flag := 0
-var _up_lock := -1 # -1 as the view needs it; 0 unlocked; 1 locked
+var _asked_tracking := 0 # a tracking flag; 0 keeps the camera's
+var _up_lock := -1 # -1 kept unless the view needs roll; 0 unlocked; 1 locked
 var _distance := NAN # from the target's center
 var _distance_key := "" # the key that sets it
 var _latitude := NAN
@@ -106,6 +106,7 @@ var _is_level := false # posed at the ground below: pitch, roll and heading
 var _horizon_y := NAN
 var _tilt := 0.0 # where the horizon rises to the right, positive
 var _target_point := Vector2.ZERO
+var _is_target_placed := false
 var _view_fraction := NAN
 var _lit_fraction := NAN
 var _lit_from_angle := NAN # the target's sunlit side on screen, counterclockwise from right
@@ -120,6 +121,9 @@ var _ground_basis := Basis.IDENTITY
 var _reference_direction := Vector3.ZERO # unit, where the camera is now, carried to the target
 var _reference_forward := Vector3.ZERO # unit, where it looks now
 var _min_distance := 0.0
+var _tracking_flag := 0 # the frame the camera tracks where the view puts it
+var _is_tracking_set := false # the pose selects the tracking asked
+var _is_side_by_side := false # the target and the first body placed as far from the camera
 var _dip := 0.0
 var _level_pitch := 0.0
 var _cos_phase := NAN # of the light's angle from the camera at the target, as it is corrected
@@ -137,9 +141,11 @@ func _init(camera: IVCamera, request: Dictionary) -> void:
 ## Returns the pose that shows the request, as an [IVView] holds one:
 ## [code]{"target": IVBody, "camera_flags": int, "view_position": Vector3,
 ## "view_rotations": Vector3, "field_of_view": float}[/code], the field of view in
-## degrees. Bodies are where they are now. A request it can't read returns
-## [code]{"_error": {"code": int, "message": String}}[/code]: code 2 for a key
-## or value it doesn't take, 3 for a body that doesn't exist.
+## degrees. [code]camera_flags[/code] holds a tracking or up flag only to change
+## it, so the camera keeps its own otherwise. Bodies are where they are now. A
+## request it can't read returns [code]{"_error": {"code": int, "message":
+## String}}[/code]: code 2 for a key or value it doesn't take, 3 for a body that
+## doesn't exist.
 func solve() -> Dictionary:
 	if _error:
 		return {"_error": _error}
@@ -253,9 +259,7 @@ func _read_camera(section: Dictionary) -> void:
 			_set_error(2, "camera.tracking takes %s" % ", ".join(PackedStringArray(
 					_TRACKING_FLAGS.keys())))
 			return
-		_tracking_flag = _TRACKING_FLAGS[tracking]
-	else:
-		_tracking_flag = _camera.flags & CameraFlags.CAMERAFLAGS_ANY_TRACKING
+		_asked_tracking = _TRACKING_FLAGS[tracking]
 	if section.has("up_locked"):
 		var up_locked: Variant = section["up_locked"]
 		if typeof(up_locked) != TYPE_BOOL:
@@ -333,6 +337,7 @@ func _read_body(section: Dictionary, path: String) -> void:
 	placement.body = body
 	placement.key = key
 	placement.point = _get_place(section, path)
+	placement.is_placed = !is_nan(placement.point.x) or !is_nan(placement.point.y)
 	placement.elevation_deg = _get_number(section, "elevation_deg", path + ".elevation_deg")
 	if !is_nan(placement.elevation_deg) and !_is_level:
 		_reasons[key + ".elevation_deg"] = "needs a horizon"
@@ -358,6 +363,7 @@ func _read_target_body(section: Dictionary, path: String, key: String) -> void:
 		else:
 			_target_point = Vector2(place.x if !is_nan(place.x) else 0.0,
 					place.y if !is_nan(place.y) else 0.0)
+			_is_target_placed = true
 	var angular_diameter_deg := _get_number(section, "angular_diameter_deg",
 			path + ".angular_diameter_deg")
 	var view_fraction := _get_number(section, "view_fraction", path + ".view_fraction")
@@ -398,7 +404,7 @@ func _read_target_body(section: Dictionary, path: String, key: String) -> void:
 
 
 # A body named without a place shows where it can be seen: above a horizon, or
-# across the view from the target.
+# as far from the target as across the view from it, wherever the view puts it.
 func _set_default_places() -> void:
 	for placement in _placements:
 		var point := placement.point
@@ -506,24 +512,72 @@ func _set_distance() -> void:
 	var max_distance: float = IVCoreSettings.max_camera_distance
 	_min_distance = _camera.get_min_distance(_target)
 	if !_distance_key:
+		var side_by_side := _get_side_by_side_distance()
+		_is_side_by_side = !is_nan(side_by_side)
 		if !is_nan(_horizon_y):
 			_distance = _min_distance # the lowest view of the horizon
+		elif _is_side_by_side:
+			_distance = side_by_side
 		else: # the size on screen a selection keeps, as it keeps the perspective distance
 			var resting_view := _camera.get_resting_view()
 			_distance = _camera.view_to_pose(_target, _camera.flags,
 					Vector3(0.0, 0.0, resting_view[0].z), Vector3.ZERO).origin.length()
+			_distance = minf(_distance, _get_in_front_distance())
 	if _distance < _min_distance * NEAR_MIN:
 		if _distance_key:
 			_reasons[_distance_key] = "the camera comes no closer than %s radii" % snappedf(
 					_min_distance / _radius, 0.001)
 		_distance = _min_distance
+		_is_side_by_side = false
 	elif _distance > max_distance:
 		if _distance_key:
 			_reasons[_distance_key] = "the camera goes no farther than %s km" % snappedf(
 					max_distance / _KM, 1.0)
 		_distance = max_distance
+		_is_side_by_side = false
 	if !is_nan(_horizon_y) and asin(minf(_radius / _distance, 1.0)) < atan(_half_frame.y):
 		_reasons["horizon"] = "from this far, %s is smaller than the view" % _target.name
+	_set_tracking()
+
+
+# The frame the camera tracks where the view puts it: the tracking asked, or the
+# camera's own there, which may be the ecliptic (IVCamera.force_ecliptic_range).
+func _set_tracking() -> void:
+	_tracking_flag = _camera.get_tracking_at(_distance)
+	_is_tracking_set = false
+	if !_asked_tracking or _asked_tracking == _tracking_flag:
+		return
+	if _camera.get_tracking_at(_distance, _asked_tracking) != _asked_tracking:
+		_reasons["camera.tracking"] = "the camera tracks the ecliptic beyond %s au" % snappedf(
+				_camera.force_ecliptic_range / IVUnits.AU, 0.01)
+		return
+	_tracking_flag = _asked_tracking
+	_is_tracking_set = true
+
+
+# Where the target and the first body placed are side by side, NAN unless that
+# body is the smaller and apart from the target in the view (see Composing a view).
+func _get_side_by_side_distance() -> float:
+	if _is_level or _placements.is_empty():
+		return NAN
+	var placement := _placements[0]
+	if placement.body.mean_radius >= _radius:
+		return NAN
+	var half_angle := _get_placement_angle(placement) / 2.0
+	if half_angle < 1e-6:
+		return NAN
+	return placement.offset.length() / (2.0 * sin(half_angle))
+
+
+# The farthest the target shows as large as a larger body placed first, behind
+# it; INF without one.
+func _get_in_front_distance() -> float:
+	if _is_level or _placements.is_empty():
+		return INF
+	var placement := _placements[0]
+	if placement.body.mean_radius <= _radius:
+		return INF
+	return placement.offset.length() * _radius / placement.body.mean_radius
 
 
 # The circles of directions from the target that the camera may be in, most
@@ -578,7 +632,7 @@ func _get_meridian_constraint() -> Constraint:
 func _get_angle_constraint(placement: Placement) -> Constraint:
 	var offset := placement.offset
 	var distance := _distance
-	var angle := _get_ray(_target_point).angle_to(_get_ray(placement.point))
+	var angle := _get_placement_angle(placement)
 	var cos_angle := cos(angle)
 	var constraint := Constraint.new()
 	constraint.key = placement.key
@@ -591,12 +645,24 @@ func _get_angle_constraint(placement: Placement) -> Constraint:
 				_target.name)
 		return constraint
 	var at_body := asin(sin_at_body)
-	for angle_at_body: float in [at_body, PI - at_body]:
+	var angles_at_body: Array[float] = [at_body, PI - at_body]
+	if _is_side_by_side and placement == _placements[0]:
+		angles_at_body.resize(1) # the circle where the two are as far from the camera
+	for angle_at_body in angles_at_body:
 		var angle_at_target := PI - angle - angle_at_body
 		if angle_at_target > 0.0 and angle_at_target < PI:
 			constraint.samplers.append(_get_circle_sampler(offset / separation,
 					cos(angle_at_target)))
 	return constraint
+
+
+# How far apart the body and the target are in the view, as an angle at the
+# camera. One framed with the target about the center is as far as the places
+# either side of the center are.
+func _get_placement_angle(placement: Placement) -> float:
+	if placement == _placements[0] and _is_pair_framed():
+		return _get_ray(Vector2(-_ZONE_REACH, 0.0)).angle_to(_get_ray(Vector2(_ZONE_REACH, 0.0)))
+	return _get_ray(_target_point).angle_to(_get_ray(placement.point))
 
 
 # Directions that put the body at its elevation above level, asked or given by
@@ -774,7 +840,7 @@ func _get_score(direction: Vector3) -> float:
 		else:
 			score += _star_direction.dot(direction)
 	for placement in _placements:
-		if _is_hidden(placement, direction):
+		if _is_hidden(placement, direction) or _is_out_of_frame(placement, direction):
 			score -= _HIDDEN_PENALTY
 	return score
 
@@ -787,6 +853,18 @@ func _is_hidden(placement: Placement, direction: Vector3) -> bool:
 	var target_radius := asin(minf(_radius / _distance, 1.0))
 	var body_radius := asin(minf(placement.body.mean_radius / body_distance, 1.0))
 	return (-direction).angle_to(to_body) + body_radius <= target_radius
+
+
+# A body named without a place falls where the view puts it, as far from the
+# target as across the view: out of the frame only from a target placed off center.
+func _is_out_of_frame(placement: Placement, direction: Vector3) -> bool:
+	if placement.is_placed or _is_level or !_is_target_placed:
+		return false
+	var ray := (placement.offset - direction * _distance) * _get_camera_basis(direction)
+	if ray.z >= 0.0:
+		return true
+	var place := Vector2(ray.x, ray.y) / (-ray.z * _half_frame)
+	return absf(place.x) > 1.0 or absf(place.y) > 1.0
 
 
 # A view's size and light are measured on its samples, not reckoned: adjusted
@@ -807,6 +885,7 @@ func _correct_shares(direction: Vector3) -> Vector3:
 			var tan_radius := tan(asin(minf(_radius / _distance, 1.0)))
 			tan_radius *= sqrt(_view_fraction / maxf(shares.x, 1e-6))
 			_distance = clampf(_radius / sin(atan(tan_radius)), _min_distance, max_distance)
+			_set_tracking()
 		if !is_nan(_cos_phase) and absf(shares.y - _lit_fraction) > _SHARE_TOLERANCE / 4.0:
 			is_corrected = false
 			var slope := 0.5 # a distant disc's
@@ -824,24 +903,27 @@ func _correct_shares(direction: Vector3) -> Vector3:
 
 func _get_pose(direction: Vector3) -> Dictionary:
 	var view: Array[Vector3]
-	if _is_aim_up_locked():
-		view = _get_up_locked_view(direction)
+	if _is_unrolled():
+		view = _get_unrolled_view(direction)
 	else:
 		view = _camera.pose_to_view(_target, _tracking_flag,
 				Transform3D(_get_camera_basis(direction), direction * _distance))
 	var view_rotations := view[1]
-	var up_flag := CameraFlags.CAMERAFLAGS_UP_LOCKED
+	var up_flag := 0 # kept
+	if _up_lock == 1:
+		up_flag = CameraFlags.CAMERAFLAGS_UP_LOCKED
+	elif _up_lock == 0:
+		up_flag = CameraFlags.CAMERAFLAGS_UP_UNLOCKED
 	if absf(view_rotations.z) < _MIN_ROLL:
 		view_rotations.z = 0.0
-		if _up_lock == 0:
-			up_flag = CameraFlags.CAMERAFLAGS_UP_UNLOCKED
 	else:
 		up_flag = CameraFlags.CAMERAFLAGS_UP_UNLOCKED
 		if _up_lock == 1:
 			_reasons["camera.up_locked"] = "the view needs the camera rolled from its frame's north"
+	var tracking_flag := _tracking_flag if _is_tracking_set else 0 # else kept
 	return {
 		"target": _target,
-		"camera_flags": _tracking_flag | up_flag,
+		"camera_flags": tracking_flag | up_flag,
 		"view_position": view[0],
 		"view_rotations": view_rotations,
 		"field_of_view": _field_of_view,
@@ -852,28 +934,67 @@ func _get_pose(direction: Vector3) -> Dictionary:
 # *****************************************************************************
 # the camera's look
 
-# Without a horizon, a second body or a turn of the view asked, the camera
-# keeps up locked and turns as its keys turn it.
-func _is_aim_up_locked() -> bool:
-	return !_is_level and _placements.is_empty() and is_nan(_north_angle) and is_nan(
-			_lit_from_angle)
+# Without a horizon, a body given a place or a turn of the view asked, the
+# camera doesn't roll: up is level to its tracking frame's north, and it turns
+# as its keys turn it.
+func _is_unrolled() -> bool:
+	return (!_is_level and _get_rolling_placement() == null and is_nan(_north_angle)
+			and is_nan(_lit_from_angle))
 
 
-func _get_up_locked_view(direction: Vector3) -> Array[Vector3]:
+# The first body given a place, which the camera rolls onto it.
+func _get_rolling_placement() -> Placement:
+	if _is_level:
+		return null
+	for placement in _placements:
+		if placement.is_placed:
+			return placement
+	return null
+
+
+# Side by side, with neither the target nor the first body given a place: the
+# two are framed about the center.
+func _is_pair_framed() -> bool:
+	return (!_is_target_placed and !_distance_key and !_placements.is_empty()
+			and !_placements[0].is_placed and _placements[0].body.mean_radius < _radius
+			and _is_unrolled())
+
+
+func _get_unrolled_view(direction: Vector3) -> Array[Vector3]:
 	var view := _camera.pose_to_view(_target, _tracking_flag,
 			Transform3D(Basis.IDENTITY, direction * _distance))
-	# Turned from a look at the target (view_rotations), the target's ray must
-	# come back to the center.
 	var ray := _get_ray(_target_point)
-	view[1] = Vector3(atan2(-ray.y, -ray.z), asin(ray.x), 0.0)
+	if _is_pair_framed():
+		ray = _get_pair_target_ray(view[0], direction)
+	view[1] = _get_turn_to(ray)
 	return view
+
+
+# Where the target falls in an unrolled view that frames it and the first body
+# about the center.
+func _get_pair_target_ray(view_position: Vector3, direction: Vector3) -> Vector3:
+	const ITERATIONS := 8
+	const FORWARD := Vector3(0.0, 0.0, -1.0)
+	var position := direction * _distance
+	var ray := FORWARD
+	for _i in ITERATIONS:
+		var basis := _camera.view_to_pose(_target, _tracking_flag, view_position,
+				_get_turn_to(ray)).basis
+		var target_ray := (-position * basis).normalized()
+		var body_ray := ((_placements[0].offset - position) * basis).normalized()
+		var middle := (target_ray + body_ray).normalized()
+		if middle.dot(FORWARD) > 1.0 - 1e-12:
+			break
+		# An unrolled turn isn't the shortest arc, so this converges in steps.
+		ray = Quaternion(middle, FORWARD) * target_ray
+	return ray
 
 
 func _get_camera_basis(direction: Vector3) -> Basis:
 	if _is_level:
 		return _get_level_basis(direction)
-	if _is_aim_up_locked():
-		var view := _get_up_locked_view(direction)
+	if _is_unrolled():
+		var view := _get_unrolled_view(direction)
 		return _camera.view_to_pose(_target, _tracking_flag, view[0], view[1]).basis
 	return _get_target_basis(direction)
 
@@ -881,8 +1002,8 @@ func _get_camera_basis(direction: Vector3) -> Basis:
 func _get_target_basis(direction: Vector3) -> Basis:
 	var ray := _get_ray(_target_point)
 	var to_target := -direction
-	if _placements:
-		var placement := _placements[0]
+	var placement := _get_rolling_placement()
+	if placement:
 		var body_ray := _get_ray(placement.point)
 		if (body_ray - ray * ray.dot(body_ray)).length_squared() > 1e-12:
 			var to_body := (placement.offset - direction * _distance).normalized()
@@ -982,6 +1103,12 @@ func _get_level_place_y(x: float, elevation: float) -> float:
 # A camera-space ray through a place in the frame.
 func _get_ray(place: Vector2) -> Vector3:
 	return Vector3(place.x * _half_frame.x, place.y * _half_frame.y, -1.0).normalized()
+
+
+# The view_rotations that turn the camera from a look at the target until the
+# target falls on camera-space [param ray].
+static func _get_turn_to(ray: Vector3) -> Vector3:
+	return Vector3(atan2(-ray.y, -ray.z), asin(ray.x), 0.0)
 
 
 static func _get_circle_sampler(axis: Vector3, cos_angle: float) -> Callable:
@@ -1131,6 +1258,7 @@ class Placement:
 	var key: String # "bodies.<name>"
 	var offset: Vector3 # from the target's center
 	var point := Vector2(NAN, NAN) # where in the view
+	var is_placed := false # its place asked, not a default
 	var elevation_deg := NAN # above the horizon, asked
 
 
