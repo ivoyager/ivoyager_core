@@ -9,8 +9,8 @@ implementation detail lives in the class and shader file docs. It has two siblin
 orbits, rotation, time and scale, the 64-bit "truth" for astronomical scales that
 everything here renders and never modifies. [PHOTOMETRIC_MODEL.md](PHOTOMETRIC_MODEL.md)
 covers how bright each pixel is when physical light is enabled. This document covers where
-everything is, how big it renders, what stands between it and the light, and how the mouse
-identifies items on the screen. A system that has both a photometric and a spatial face
+everything is, how big it renders, what stands between it and the light, how the mouse
+identifies items on the screen, and how what the camera shows is measured. A system that has both a photometric and a spatial face
 (rings, the sun, the star field) appears in both this document and the photometric one,
 split by concern and cross-referenced. A fourth document is not a sibling but a plan:
 [IVBody_REDESIGN_v0.3.md](IVBody_REDESIGN_v0.3.md) is the v0.3 rework of `IVBody`, and it
@@ -1164,6 +1164,73 @@ scale to the nearest multiple of 3: at 50 % render scale the probe reaches twice
 across the screen, each stamped pixel magnified with the rest of the image, while on a
 2.5× screen it reaches as far as on a 1× one.
 
+## Framing
+
+What the camera shows, in the terms people ask for a view in — "Earth in the upper right,
+above the Moon's horizon" — is measured by `IVFraming` (`ui_components/framing.gd`).
+`IVViewManager.get_view_framing()` returns it as data, and `get_view_description()` says it
+in the user's language, for an assistant and a screen reader alike.
+
+The camera's own state cannot serve this. `IVCamera` keeps its pose as `view_position`,
+spherical coordinates in whichever of three tracking frames is selected with a radius-scaled
+perspective distance, and `view_rotations`, Euler offsets from a look at the target whose up
+is that frame's north. Nothing in it says where anything appears on screen, and the same
+numbers frame a different shot under another tracking or at another date. A client — a model
+talking with the user, or an agent testing a shader — reads the measurement instead of
+reasoning from the pose it sent, or from a screenshot.
+
+**Conventions.** A screen position is normalized: x from −1 at the frame's left edge to 1 at
+its right, y from −1 at the bottom to 1 at the top, the same at any window size, display
+scale or render scale; a pixel of a W × H image is ((x + 1) W / 2, (1 − y) H / 2). A zone is
+a third of the frame's width by a third of its height, and a direction on screen is one of
+the eight zones around the center, at 45° steps. Everything is computed from camera-relative
+vectors, which origin shifting keeps small, so float32 positions give directions to ~1e-7
+rad even at 10 au: screen positions agree with `Camera3D.unproject_position()` to 0.05 px.
+
+**Bodies in view** are the visible bodies whose spheres reach into the frustum, the far plane
+excluded since farwarp draws beyond it; a sleeping body is hidden, its position stale. A disc
+wholly behind a nearer one is left out, and one partly behind names it. A disc taller than 4%
+of the frame is sampled on a grid over the frame (27 rows), nearest disc first, for the share
+of the frame it covers and where that part lies: a body filling the bottom of the frame has
+its center far below it, so its zone comes from what is in view. A smaller disc's share is
+its area.
+
+**Lighting.** A body's lit share is the share of its disc in view that faces its star. For a
+distant disc that is the phase law, (1 + cos α) / 2. Close by, the camera sees less than a
+hemisphere — a cap of half-angle acos(R / d) — so a crescent is much thinner than its phase
+angle says: Earth from three radii at α ≈ 119° shows 17% lit (19–21% of the rendered disc's
+pixels, the atmosphere softening the terminator), where the phase law says 26%. A large disc
+wholly in the frame is therefore sampled on a 48 × 48 grid of its own, fine enough for a thin
+crescent, and one the frame cuts on the frame's grid, which also catches a horizon whose
+ground in view is all night while most of its disc is day. `lit_from` is the screen direction
+of the star across the line of sight. Shadows cast by other bodies are not in either.
+
+**The horizon** is the camera target's limb: the cone of half-angle asin(R / d) about the
+direction to its center, R the mean radius, so an oblate body's limb is off by up to its
+flattening. A ray along a frame edge or the middle column grazes the cone at the roots of a
+quadratic. The limb is a horizon when the disc is taller than the frame and its limb meets
+the frame's edges exactly twice, in one arc; a smaller disc cut by an edge is only partly in
+view. Its `y` is where it crosses the middle column. Its tilt is the camera's roll from the
+local vertical, about whose screen line the limb is symmetric: the chord between where the
+frame cuts a strongly curved limb misstates it (at 1.2 radii in a 52° view, a 15° roll gave
+the chord 15.4°, and a 50° yaw of an up-locked camera a chord of 47° against a roll of 54°).
+The horizon lies acos(R / d) below level, its dip, and a body's elevation above the horizon is
+its elevation above level plus the dip.
+
+**The Sun** has an entry of its own, in view or not. Spheroids that hide it are reckoned with
+`IVSunOcclusionManager.get_spheroid_occlusion_fraction()`, the CPU twin of the shadow
+shader's, so a flattened planet hides the Sun where the lighting says it does. Ring
+transmission is only in that manager's `camera_sun_visible_fraction`, and whatever it
+removes beyond the spheroids is put down to the rings of the camera's star orbiter.
+
+**The camera**: its target, tracking and up lock; its distance, altitude and distance in
+radii; the latitude and longitude of the ground below, in the frame the GUI shows; how far
+from the target's center it looks; the pitch and heading of its look against local level
+and north; the target's north on screen; and the Sun's elevation at the ground below.
+
+Composing a camera pose from a framing in the same terms — the inverse — is in the TODO
+below.
+
 ## Close-range detail
 
 A fixed-resolution map runs out at orbital range — texels are kilometers wide — so the
@@ -1462,3 +1529,31 @@ this is the spatial one.
 - **The display scale is unverified in a browser.** *Pixel spaces* was verified on Windows
   only; the web path (devicePixelRatio, re-read every frame for zoom) has not been run in an
   export, and neither has the macOS and Wayland `dpi_changed` path.
+- **Composing a view from its framing.** The inverse of *Framing*: a framing in the same
+  terms — what the camera is near, its distance or altitude, where named bodies and the
+  horizon fall, the light, the roll — solved for a camera pose and applied as an `IVView`,
+  the way the view buttons apply one. Most of the camera's seven degrees of freedom
+  (direction from the target, distance, aim, roll, lens) fall to closed forms, constraint by
+  constraint: an elevation above the horizon puts the camera on a cone about the other body's
+  direction; two bodies at two screen points put it on a torus about the line between them
+  (Lino and Christie's "toric space", 2015). What remains, usually one angle, goes to
+  preference — sunlit ground, nothing named hidden, least travel — and a measure-and-correct
+  pass or two absorbs what the closed forms simplify. It needs `IVCamera` to expose the
+  conversion from a pose to `view_position` and `view_rotations` that it keeps privately
+  (`_get_view_position()`, `_get_view_rotations()`). What it must respect, or report: the
+  camera's floor at 1.2 perspective radii, so a horizon is seen from orbit, never the surface;
+  up lock levels to the tracking frame's north, not the local vertical, so a level horizon
+  facing anywhere else needs roll and leaves up unlocked (a horizon-level up mode would serve
+  low views); GUI panels over the frame, where a Planetarium assistant's own panel sits at
+  the bottom center, just where a horizon goes; a framing no tracking frame holds drifts as
+  time runs; and requests that conflict need a priority order and a note of what was dropped.
+- **Relative moves by an angle.** A request such as "move the camera to the left" or "rotate
+  the body to the right" asks for a change the user can see: a step of about 10°, then more
+  or less as they say. The camera's key actions are made to be held, so one `press_action`
+  barely moves it and is never what such a request wants. A declared method that orbits,
+  turns, rolls or zooms by an angle or factor, through the path a held key takes
+  (`IVCamera.add_motion()`, `add_rotation()`), with the framing after the move in its result,
+  gives an assistant the step and the check.
+- **Stored framings.** A view that kept its framing instead of its pose would re-solve at any
+  date and survive changes to the tracking frames, which a cached view does not; a mode could
+  hold a framing while time runs.

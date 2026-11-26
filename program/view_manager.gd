@@ -23,7 +23,8 @@ extends Node
 ## Builds [IVView] instances from table data (default views), and provides API
 ## for user-created views that are persisted via gamesave or cache.
 ##
-## [method get_view_description] says in words what the user sees now.
+## [method get_view_description] says in words what the user sees now, and
+## [method get_view_framing] returns it as data.
 
 const PERSIST_MODE := IVGlobal.PERSIST_PROPERTIES_ONLY
 const PERSIST_PROPERTIES: Array[StringName] = [
@@ -37,6 +38,7 @@ const AUTOMATION_USER_METHODS: Array[StringName] = [
 	&"has_view",
 	&"get_names_in_collection",
 	&"get_view_description",
+	&"get_view_framing",
 ]
 const AUTOMATION_USER_PROPERTIES: Array[StringName] = [
 	&"table_views",
@@ -219,121 +221,253 @@ func get_names_in_collection(collection_name: String, is_cached: bool) -> Array[
 
 
 ## Returns what the user sees now as text in the user's language, a line each:
-## the selection, the camera's distance and tracking, the bodies in view,
-## largest first, and the date, time and speed. For an assistant and a screen
-## reader alike.
+## the selection; the camera's distance, the ground it is over, what it looks
+## at and its tracking; where the camera target's horizon crosses the view;
+## the bodies in view, largest first, each with where it lies in the view, its
+## share of the view and how it is lit; where the Sun is and what hides it; and
+## the date, time and speed. For an assistant and a screen reader alike;
+## [method get_view_framing] returns the same as data.
 func get_view_description() -> String:
+	const MAX_NAMED := 8
 	var lines := PackedStringArray()
 	var top_ui: Node = IVGlobal.program.get(&"TopUI")
 	if top_ui and &"selection_manager" in top_ui:
 		var selection_manager: IVSelectionManager = top_ui.get(&"selection_manager")
 		if selection_manager and selection_manager.has_selection():
 			lines.append("%s: %s" % [tr(&"LABEL_SELECTION"), selection_manager.get_gui_name()])
-	var camera_3d := get_viewport().get_camera_3d()
-	if camera_3d is IVCamera:
-		var camera: IVCamera = camera_3d
-		lines.append(_describe_camera(camera))
-		lines.append(_describe_bodies_in_view(camera))
+	var camera := get_viewport().get_camera_3d()
+	if camera:
+		var framing := IVFraming.measure(camera, MAX_NAMED + 1) # the Sun has its own line
+		lines.append(_describe_camera(framing, camera))
+		var horizon: Dictionary = framing.get("horizon", {})
+		if horizon:
+			lines.append(_describe_horizon(horizon))
+		lines.append(_describe_bodies(framing, MAX_NAMED))
+		var sun_text := _describe_sun(framing)
+		if sun_text:
+			lines.append(sun_text)
 	lines.append(_describe_time())
 	return "\n".join(lines)
+
+
+## Returns what the camera shows as data: where each body lies in the view, how
+## it is lit, where the camera target's horizon crosses the view, and where the
+## camera is and looks. A screen position [code]x[/code], [code]y[/code] runs
+## from -1 at the view's left and bottom edges to 1 at its right and top; a
+## zone names the third of the view's width and height a position lies in
+## ([code]"upper_right"[/code], [code]"center"[/code], [code]"bottom"[/code],
+## ...); a direction on screen is a zone other than [code]"center"[/code].
+## Angles are in degrees. A key is left out where it doesn't apply.[br][br]
+##
+## [code]camera[/code]: [code]target[/code], [code]tracking[/code],
+## [code]up_locked[/code]; [code]distance_km[/code] from the target's center,
+## [code]altitude_km[/code] above its surface and [code]radii[/code], the
+## distance in its radii; [code]latitude_deg[/code] and
+## [code]longitude_deg[/code] of the ground below; [code]off_target_deg[/code],
+## how far from the target's center the camera looks; [code]pitch_deg[/code],
+## the look above (+) or below (-) level, and [code]heading_deg[/code], its
+## compass bearing; [code]north_deg[/code], the target's north on screen,
+## counterclockwise from up; [code]sun_elevation_deg[/code] at the ground below;
+## [code]field_of_view_deg[/code], [code]focal_length_mm[/code] and
+## [code]aspect[/code].[br][br]
+##
+## [code]horizon[/code], where the target's limb crosses the view in one arc:
+## [code]y[/code] where it crosses the middle column, [code]zone[/code],
+## [code]tilt_deg[/code] (the camera's roll from level, positive where the
+## horizon rises to the right), [code]ends[/code] (where it meets the view's
+## edges), [code]body_side[/code] (the direction from the sky to the body) and
+## [code]dip_deg[/code], its angle below level.[br][br]
+##
+## [code]bodies[/code], largest first, up to [param max_bodies] of them, with
+## [code]more[/code] counting the rest: [code]name[/code]; [code]x[/code],
+## [code]y[/code] of its center and [code]in_frame[/code]; [code]zone[/code] of
+## the part in view; [code]view_fraction[/code], the share of the view it
+## covers; [code]angular_diameter_deg[/code]; [code]distance_km[/code];
+## [code]lit_fraction[/code], the share of its disc in view that is sunlit, and
+## [code]lit_from[/code], the direction of its sunlit side;
+## [code]elevation_deg[/code] above the horizon; [code]partly_behind[/code], a
+## nearer body.[br][br]
+##
+## [code]sun[/code]: [code]name[/code]; [code]x[/code], [code]y[/code],
+## [code]in_frame[/code] and [code]zone[/code]; [code]behind_camera[/code];
+## [code]toward[/code], its direction on screen; [code]visible_fraction[/code]
+## of its disc from the camera, below 1 in a shadow; [code]hidden_by[/code] or
+## [code]partly_behind[/code], a nearer body; [code]rings_of[/code], the body
+## whose rings dim it.
+func get_view_framing(max_bodies := 12) -> Dictionary:
+	var camera := get_viewport().get_camera_3d()
+	if !camera:
+		return {}
+	return IVFraming.measure(camera, max_bodies)
 
 
 ## Whether an automation client may use [param member] now: a view applies only
 ## to a started simulator.
 func is_automation_available(member: StringName) -> bool:
-	if member == &"set_table_view" or member == &"set_view" or member == &"get_view_description":
-		return IVStateManager.started
+	match member:
+		&"set_table_view", &"set_view", &"get_view_description", &"get_view_framing":
+			return IVStateManager.started
 	return true
 
 
 
-func _describe_camera(camera: IVCamera) -> String:
-	const TRACK_GROUND := IVCamera.CameraFlags.CAMERAFLAGS_TRACK_GROUND
-	const TRACK_ORBIT := IVCamera.CameraFlags.CAMERAFLAGS_TRACK_ORBIT
-	const TRACK_ECLIPTIC := IVCamera.CameraFlags.CAMERAFLAGS_TRACK_ECLIPTIC
+func _describe_camera(framing: Dictionary, camera: Camera3D) -> String:
+	const NEAR_RADII := 2.0 # closer than this, the altitude says more than the distance
+	const ON_TARGET_DEG := 1.0
+	const TRACKING_KEYS: Dictionary[String, StringName] = {
+		"ground": &"BUTTON_GROUND",
+		"orbit": &"BUTTON_ORBIT",
+		"ecliptic": &"BUTTON_ECLIPTIC",
+	}
+	var camera_data: Dictionary = framing["camera"]
 	var text := tr(&"LABEL_CAMERA") + ": "
-	var target := camera.target
-	if target:
-		var distance := camera.global_position.distance_to(target.global_position)
+	var target_name: String = camera_data.get("target", "")
+	if camera_data.has("distance_km"):
+		var distance_km: float = camera_data["distance_km"]
+		var distance := distance_km * IVUnits.KM
 		text += tr(&"TXT_DISTANCE_FROM_CONSTRUCTOR") % [
-				IVQFormat.dynamic_unit(distance, &"length_m_km_au", 3), tr(target.name)]
-	var tracking := &""
-	if camera.flags & TRACK_GROUND:
-		tracking = &"BUTTON_GROUND"
-	elif camera.flags & TRACK_ORBIT:
-		tracking = &"BUTTON_ORBIT"
-	elif camera.flags & TRACK_ECLIPTIC:
-		tracking = &"BUTTON_ECLIPTIC"
-	if tracking:
-		text += "; %s: %s" % [tr(&"LABEL_CAMERA_TRACKING"), tr(tracking)]
+				IVQFormat.dynamic_unit(distance, &"length_m_km_au", 3), tr(target_name)]
+		var radii: float = camera_data.get("radii", INF)
+		if radii < NEAR_RADII:
+			var altitude_km: float = camera_data["altitude_km"]
+			text += " (%s)" % (tr(&"TXT_ABOVE_SURFACE_CONSTRUCTOR")
+					% IVQFormat.dynamic_unit(altitude_km * IVUnits.KM, &"length_m_km_au", 3))
+		if camera_data.has("latitude_deg") and camera is IVCamera:
+			var ivcamera: IVCamera = camera
+			var target: IVBody = IVBody.bodies.get(StringName(target_name))
+			if target and distance < ivcamera.gui_ecliptic_coordinates_dist: # as the GUI shows it
+				var latitude_deg: float = camera_data["latitude_deg"]
+				var longitude_deg: float = camera_data["longitude_deg"]
+				var latitude_longitude := IVQFormat.latitude_longitude(
+						Vector2(deg_to_rad(latitude_deg), deg_to_rad(longitude_deg)), 0,
+						target.get_camera_lat_lon_type())
+				text += ", " + tr(&"TXT_OVER_CONSTRUCTOR") % latitude_longitude
+		var off_target_deg: float = camera_data["off_target_deg"]
+		if off_target_deg < ON_TARGET_DEG:
+			text += "; " + tr(&"TXT_LOOKING_AT_CONSTRUCTOR") % tr(target_name)
+		else:
+			text += "; " + tr(&"TXT_LOOKING_AWAY_FROM_CONSTRUCTOR") % [roundi(off_target_deg),
+					tr(target_name)]
+	var tracking: String = camera_data.get("tracking", "")
+	if TRACKING_KEYS.has(tracking):
+		text += "; %s: %s" % [tr(&"LABEL_CAMERA_TRACKING"), tr(TRACKING_KEYS[tracking])]
 	return text
 
 
-func _describe_bodies_in_view(camera: IVCamera) -> String:
-	const MAX_NAMED := 8
+func _describe_horizon(horizon: Dictionary) -> String:
+	const LEVEL_DEG := 2.0
+	var place: String
+	var center_y: float = horizon.get("y", NAN)
+	if is_nan(center_y):
+		var zone: String = horizon["zone"]
+		place = tr(&"TXT_THROUGH_CONSTRUCTOR") % _get_zone_text(zone)
+	elif center_y < -1.0 / 3.0:
+		place = tr(&"TXT_HORIZON_LOWER_THIRD")
+	elif center_y > 1.0 / 3.0:
+		place = tr(&"TXT_HORIZON_UPPER_THIRD")
+	else:
+		place = tr(&"TXT_HORIZON_MIDDLE")
+	var tilt_deg: float = horizon["tilt_deg"]
+	var slope := tr(&"TXT_LEVEL")
+	if tilt_deg >= LEVEL_DEG:
+		slope = tr(&"TXT_RISING_TO_THE_RIGHT_CONSTRUCTOR") % roundi(tilt_deg)
+	elif tilt_deg <= -LEVEL_DEG:
+		slope = tr(&"TXT_RISING_TO_THE_LEFT_CONSTRUCTOR") % roundi(-tilt_deg)
+	var body_name: String = horizon["body"]
+	return "%s (%s): %s, %s" % [tr(&"LABEL_HORIZON"), tr(body_name), place, slope]
+
+
+func _describe_bodies(framing: Dictionary, max_named: int) -> String:
+	var camera_data: Dictionary = framing["camera"]
+	var field_of_view_deg: float = camera_data["field_of_view_deg"]
+	var sun: Dictionary = framing.get("sun", {})
+	var sun_name: String = sun.get("name", "")
+	var bodies: Array[Dictionary] = framing["bodies"]
+	var texts := PackedStringArray()
+	var n_more: int = framing.get("more", 0)
+	for body_data in bodies:
+		if body_data["name"] == sun_name:
+			continue
+		if texts.size() == max_named:
+			n_more += 1
+			continue
+		texts.append(_describe_body(body_data, field_of_view_deg))
+	if n_more:
+		texts.append(tr(&"TXT_AND_MORE_CONSTRUCTOR") % n_more)
+	return "%s: %s" % [tr(&"LABEL_IN_VIEW"), ", ".join(texts)]
+
+
+func _describe_body(body_data: Dictionary, field_of_view_deg: float) -> String:
 	const MIN_PERCENT_FRACTION := 0.01
-	var planes := camera.get_frustum()
-	planes.remove_at(1) # the far plane: farwarp draws bodies beyond it
-	var view_angle := deg_to_rad(camera.fov)
-	var camera_position := camera.global_position
-	var in_view: Array[Array] = [] # see _is_hidden()
-	for body: IVBody in IVBody.bodies.values():
-		var center := body.global_position
-		var is_outside := false
-		for plane in planes:
-			if plane.distance_to(center) > body.mean_radius:
-				is_outside = true
-				break
-		if is_outside:
-			continue
-		var offset := center - camera_position
-		var distance := offset.length()
-		var angular_radius := PI / 2.0
-		if distance > body.mean_radius:
-			angular_radius = asin(body.mean_radius / distance)
-		in_view.append([2.0 * angular_radius / view_angle, body, offset / distance,
-				angular_radius, distance])
-	in_view.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
-	var names := PackedStringArray()
-	var n_visible := 0
-	for entry in in_view:
-		if _is_hidden(entry, in_view):
-			continue
-		n_visible += 1
-		if n_visible > MAX_NAMED:
-			continue
-		var fraction: float = entry[0]
-		var body: IVBody = entry[1]
-		var body_name := tr(body.name)
-		if fraction >= MIN_PERCENT_FRACTION:
-			var percent := roundi(minf(fraction, 1.0) * 100.0)
-			body_name += " (%s)" % (tr(&"TXT_PERCENT_OF_VIEW_CONSTRUCTOR") % percent)
-		names.append(body_name)
-	if n_visible > MAX_NAMED:
-		names.append(tr(&"TXT_AND_MORE_CONSTRUCTOR") % (n_visible - MAX_NAMED))
-	return "%s: %s" % [tr(&"LABEL_IN_VIEW"), ", ".join(names)]
+	const MIN_DISC := 0.005 # of the view's height; a smaller disc shows no phase
+	const WHOLLY_LIT := 0.99
+	var parts := PackedStringArray()
+	var zone: String = body_data.get("zone", "")
+	if zone:
+		parts.append(_get_zone_text(zone))
+	var view_fraction: float = body_data["view_fraction"]
+	if view_fraction >= MIN_PERCENT_FRACTION:
+		parts.append(tr(&"TXT_PERCENT_OF_VIEW_CONSTRUCTOR") % roundi(view_fraction * 100.0))
+	var angular_diameter_deg: float = body_data["angular_diameter_deg"]
+	if body_data.has("lit_fraction") and angular_diameter_deg >= MIN_DISC * field_of_view_deg:
+		var lit_fraction: float = body_data["lit_fraction"]
+		if lit_fraction >= WHOLLY_LIT:
+			parts.append(tr(&"TXT_FULLY_LIT"))
+		elif lit_fraction <= 1.0 - WHOLLY_LIT:
+			parts.append(tr(&"TXT_UNLIT"))
+		elif body_data.has("lit_from"):
+			var lit_from: String = body_data["lit_from"]
+			parts.append(tr(&"TXT_PERCENT_LIT_FROM_CONSTRUCTOR") % [roundi(lit_fraction * 100.0),
+					_get_zone_text(lit_from)])
+	var elevation_deg: float = body_data.get("elevation_deg", -INF)
+	if elevation_deg > 0.0:
+		parts.append(tr(&"TXT_DEGREES_ABOVE_HORIZON_CONSTRUCTOR") % roundi(elevation_deg))
+	var partly_behind: String = body_data.get("partly_behind", "")
+	if partly_behind:
+		parts.append(tr(&"TXT_PARTLY_BEHIND_CONSTRUCTOR") % tr(partly_behind))
+	var body_name: String = body_data["name"]
+	if !parts:
+		return tr(body_name)
+	return "%s (%s)" % [tr(body_name), ", ".join(parts)]
 
 
-# Whether a nearer body's disc covers all of [param entry]'s. Each entry of
-# [param in_view], largest first, is [fraction of the view's height, body,
-# direction from the camera, angular radius, distance].
-func _is_hidden(entry: Array, in_view: Array[Array]) -> bool:
-	const MIN_DISC_FRACTION := 0.001
-	var direction: Vector3 = entry[2]
-	var angular_radius: float = entry[3]
-	var distance: float = entry[4]
-	for disc in in_view:
-		var disc_fraction: float = disc[0]
-		if disc_fraction < MIN_DISC_FRACTION:
-			return false
-		var disc_distance: float = disc[4]
-		if disc_distance >= distance:
-			continue
-		var disc_direction: Vector3 = disc[2]
-		var disc_angular_radius: float = disc[3]
-		if direction.angle_to(disc_direction) + angular_radius < disc_angular_radius:
-			return true
-	return false
+func _describe_sun(framing: Dictionary) -> String:
+	const UNSHADOWED := 0.995
+	var sun: Dictionary = framing.get("sun", {})
+	if !sun:
+		return ""
+	var parts := PackedStringArray()
+	var is_in_frame: bool = sun["in_frame"]
+	var is_behind_camera: bool = sun["behind_camera"]
+	if is_in_frame:
+		var zone: String = sun["zone"]
+		parts.append(tr(&"TXT_IN_VIEW_CONSTRUCTOR") % _get_zone_text(zone))
+	elif is_behind_camera:
+		parts.append(tr(&"TXT_OUT_OF_VIEW_BEHIND_CAMERA"))
+	elif sun.has("toward"):
+		var toward: String = sun["toward"]
+		parts.append(tr(&"TXT_OUT_OF_VIEW_TOWARD_CONSTRUCTOR") % _get_zone_text(toward))
+	var visible_fraction: float = sun["visible_fraction"]
+	var hidden_by: String = sun.get("hidden_by", "")
+	if hidden_by:
+		parts.append(tr(&"TXT_HIDDEN_BY_CONSTRUCTOR") % tr(hidden_by))
+	elif visible_fraction < UNSHADOWED:
+		var rings_of: String = sun.get("rings_of", "")
+		var partly_behind: String = sun.get("partly_behind", "")
+		if rings_of:
+			parts.append(tr(&"TXT_BEHIND_RINGS_CONSTRUCTOR") % tr(rings_of))
+		elif partly_behind:
+			parts.append(tr(&"TXT_PARTLY_BEHIND_CONSTRUCTOR") % tr(partly_behind))
+		else:
+			parts.append(tr(&"TXT_IN_SHADOW"))
+		parts.append(tr(&"TXT_PERCENT_VISIBLE_CONSTRUCTOR") % roundi(visible_fraction * 100.0))
+	var sun_name: String = sun["name"]
+	return "%s: %s" % [tr(sun_name), ", ".join(parts)]
+
+
+# Text for one of IVFraming's zones or directions.
+func _get_zone_text(zone: String) -> String:
+	return tr("TXT_ZONE_" + zone.to_upper())
 
 
 func _describe_time() -> String:
