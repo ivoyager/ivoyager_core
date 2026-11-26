@@ -311,42 +311,58 @@ func get_view_framing(max_bodies := 12) -> Dictionary:
 ## [method get_view_framing], in its terms. [param framing] needs only the keys
 ## it asks for; a framing that method returned is taken whole.[br][br]
 ##
+## A place in the view is [code]x[/code] and [code]y[/code], each from -1 at the
+## left and bottom edges to 1 at the right and top, or a [code]zone[/code],
+## halfway from the center to the edges: [code]"upper_left"[/code],
+## [code]"top"[/code], [code]"upper_right"[/code], [code]"left"[/code],
+## [code]"center"[/code], [code]"right"[/code], [code]"lower_left"[/code],
+## [code]"bottom"[/code] or [code]"lower_right"[/code]. Angles are in
+## degrees.[br][br]
+##
 ## [code]camera[/code]: [code]target[/code], the body to show (the camera's
-## target if left out); its distance as [code]radii[/code],
-## [code]altitude_km[/code] or [code]distance_km[/code]; where over it, as
-## [code]latitude_deg[/code] and [code]longitude_deg[/code] of the ground below;
-## its look, as [code]pitch_deg[/code] and [code]heading_deg[/code], and
-## [code]north_deg[/code], the target's north on screen; [code]tracking[/code]
-## and [code]up_locked[/code]; the lens, as [code]focal_length_mm[/code] or
+## target if left out); its distance, as [code]radii[/code] or
+## [code]distance_km[/code] from the target's center or [code]altitude_km[/code]
+## above its surface (if left out, the target keeps the size on screen a
+## selection gives it); where over it, as [code]latitude_deg[/code] and
+## [code]longitude_deg[/code] of the ground below; its look, as
+## [code]pitch_deg[/code] above (+) or below (-) level and
+## [code]heading_deg[/code], a compass bearing, or as [code]north_deg[/code], the
+## target's north on screen, counterclockwise from up; [code]tracking[/code]
+## ([code]"ground"[/code], [code]"orbit"[/code] or [code]"ecliptic"[/code]) and
+## [code]up_locked[/code]; the lens, as [code]focal_length_mm[/code] or
 ## [code]field_of_view_deg[/code].[br][br]
 ##
 ## [code]horizon[/code]: where the target's horizon crosses the middle of the
 ## view, as [code]y[/code] or a [code]zone[/code] ([code]"bottom"[/code] if
-## neither), and [code]tilt_deg[/code] (level if left out). The camera is as low
-## as it comes unless its distance is asked.[br][br]
+## neither), and [code]tilt_deg[/code], positive where it rises to the right
+## (level if left out). The camera is as low as it comes unless its distance is
+## asked.[br][br]
 ##
-## [code]bodies[/code]: each with its [code]name[/code] and where its center
-## goes in the view, as [code]x[/code] and [code]y[/code] or a
-## [code]zone[/code]; with a horizon, its [code]elevation_deg[/code] above it may
-## stand for [code]y[/code]. The target's own entry may ask its place, without a
-## horizon; its size, as [code]view_fraction[/code] or
-## [code]angular_diameter_deg[/code]; and its light, as [code]lit_fraction[/code]
-## and [code]lit_from[/code]. A body named without a place goes where it shows:
+## [code]bodies[/code]: each with its [code]name[/code] and the place of its
+## center; with a horizon, its [code]elevation_deg[/code] above it may stand for
+## [code]y[/code]. The target's own entry may ask its place, without a horizon;
+## its size, as [code]view_fraction[/code], the share of the view it covers, or
+## [code]angular_diameter_deg[/code]; and its light, as
+## [code]lit_fraction[/code], the share of its disc that is sunlit, and
+## [code]lit_from[/code], the direction of its sunlit side, a zone other than
+## [code]"center"[/code]. A body named without a place goes where it shows:
 ## above the horizon, or across the view from the target.[br][br]
 ##
-## A zone puts a body halfway from the view's center to its edges. Where over
-## the target the camera goes is set by what is asked first: the ground below,
-## then the bodies in their order, then the light. It meets two of these, and
-## the rest as they fall; what is left free is chosen to show the target lit,
-## keep the bodies asked for in sight and move the camera least.[br][br]
+## Where over the target the camera goes is set by what is asked first: the
+## ground below, then the bodies in their order, then the light. It meets two
+## of these, and the rest as they fall; what is left free is chosen to show the
+## target lit, keep the bodies asked for in sight and move the camera
+## least.[br][br]
 ##
 ## Returns [code]{"framing": Dictionary, "unmet": Array}[/code]: what
-## [method get_view_framing] measures where the camera comes to rest, and an
-## entry for each key it measures off from what was asked, with
-## [code]wanted[/code], [code]got[/code] and, where known, [code]why[/code].
-## An empty [code]unmet[/code] means the view shows all that was asked.
-func set_view_framing(framing: Dictionary, is_camera_instant_move := false) -> Dictionary:
-	const MAX_BODIES := 24 # enough to find any body asked for
+## [method get_view_framing] measures where the camera comes to rest, listing up
+## to [param max_bodies] bodies, and an entry for each key it measures off from
+## what was asked, with [code]wanted[/code], [code]got[/code] and, where known,
+## [code]why[/code]. An empty [code]unmet[/code] means the view shows all that
+## was asked.
+func set_view_framing(framing: Dictionary, is_camera_instant_move := false, max_bodies := 12
+		) -> Dictionary:
+	const MEASURED_BODIES := 24 # enough to find any body asked for
 	var camera := get_viewport().get_camera_3d()
 	if camera is not IVCamera:
 		return {"_error": {"code": 5, "message": "Composing a view needs an IVCamera"}}
@@ -366,8 +382,14 @@ func set_view_framing(framing: Dictionary, is_camera_instant_move := false) -> D
 	view.view_position = pose["view_position"]
 	view.view_rotations = pose["view_rotations"]
 	view.set_state(is_camera_instant_move)
-	var measured := _measure_resting_view(ivcamera, MAX_BODIES)
-	return {"framing": measured, "unmet": composer.get_unmet(measured)}
+	var measured := _measure_resting_view(ivcamera, maxi(max_bodies, MEASURED_BODIES))
+	var unmet := composer.get_unmet(measured)
+	var bodies: Array[Dictionary] = measured["bodies"]
+	if bodies.size() > max_bodies:
+		var n_more: int = measured.get("more", 0)
+		measured["more"] = n_more + bodies.size() - max_bodies
+		bodies.resize(max_bodies)
+	return {"framing": measured, "unmet": unmet}
 
 
 ## Whether an automation client may use [param member] now: a view applies only

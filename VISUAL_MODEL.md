@@ -1310,9 +1310,10 @@ nearby. A request takes 20 to 35 ms.
 orbit (*Moving from the current view*), nor farther than `IVCoreSettings.max_camera_distance`.
 A body too near the target to be that far from it in the view from the distance asked, or that
 high above its horizon, can't be placed; two requests whose circles don't cross are met by the
-first one's nearest approach to the second. Bodies are where they are now, a body asleep until
-the camera nears it is checked from its orbit until it is drawn, and a framing the tracking
-frame doesn't hold drifts as time runs.
+first one's nearest approach to the second. Only the target is sized and lit as asked; another
+body's size or light comes back unmet, with why. Bodies are where they are now, a body asleep
+until the camera nears it is checked from its orbit until it is drawn, and a framing the
+tracking frame doesn't hold drifts as time runs.
 
 ## Moving from the current view
 

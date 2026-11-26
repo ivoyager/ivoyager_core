@@ -186,7 +186,8 @@ func get_unmet(framing: Dictionary) -> Array[Dictionary]:
 		for body_key: String in body_request:
 			if body_key == "name" or !BODY_KEYS.has(body_key):
 				continue
-			if body != _target and _TARGET_ONLY_KEYS.has(body_key):
+			# Another body's size and light aren't composed, nor measured while it sleeps.
+			if body != _target and _TARGET_ONLY_KEYS.has(body_key) and !measured.has(body_key):
 				continue
 			if body == _target and body_key == "elevation_deg":
 				continue
@@ -333,6 +334,14 @@ func _read_body(section: Dictionary, path: String) -> void:
 		placement.elevation_deg = NAN
 	if !is_nan(_heading) and !is_nan(placement.point.x) and _is_level:
 		_reasons[key + ".x"] = "conflicts with camera.heading_deg"
+	for target_key in _TARGET_ONLY_KEYS:
+		if !section.has(target_key):
+			continue
+		if target_key == "view_fraction" or target_key == "angular_diameter_deg":
+			_reasons[key + "." + target_key] = ("only the camera's target is sized; the lens"
+					+ " (camera.focal_length_mm) scales the whole view")
+		else:
+			_reasons[key + "." + target_key] = "only the camera's target is lit as asked"
 	_placements.append(placement)
 
 
