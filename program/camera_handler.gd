@@ -473,8 +473,7 @@ func _get_limited_quantity(move: int) -> float:
 		CameraMove.TURN_UP, CameraMove.TURN_DOWN:
 			return _camera.get_resting_view()[1].x
 		CameraMove.MOVE_IN, CameraMove.MOVE_OUT:
-			var offset := _camera.get_resting_transform().origin - _camera.target.global_position
-			return offset.length()
+			return _camera.get_resting_pose().origin.length()
 	return 0.0
 
 

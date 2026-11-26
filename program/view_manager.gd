@@ -24,7 +24,8 @@ extends Node
 ## for user-created views that are persisted via gamesave or cache.
 ##
 ## [method get_view_description] says in words what the user sees now, and
-## [method get_view_framing] returns it as data.
+## [method get_view_framing] returns it as data; [method set_view_framing]
+## composes a view from data in those terms.
 
 const PERSIST_MODE := IVGlobal.PERSIST_PROPERTIES_ONLY
 const PERSIST_PROPERTIES: Array[StringName] = [
@@ -39,6 +40,7 @@ const AUTOMATION_USER_METHODS: Array[StringName] = [
 	&"get_names_in_collection",
 	&"get_view_description",
 	&"get_view_framing",
+	&"set_view_framing",
 ]
 const AUTOMATION_USER_PROPERTIES: Array[StringName] = [
 	&"table_views",
@@ -304,11 +306,77 @@ func get_view_framing(max_bodies := 12) -> Dictionary:
 	return _measure_resting_view(camera, max_bodies)
 
 
+## Composes the view that [param framing] asks for and applies it, as
+## [method set_table_view] applies a view: the inverse of
+## [method get_view_framing], in its terms. [param framing] needs only the keys
+## it asks for; a framing that method returned is taken whole.[br][br]
+##
+## [code]camera[/code]: [code]target[/code], the body to show (the camera's
+## target if left out); its distance as [code]radii[/code],
+## [code]altitude_km[/code] or [code]distance_km[/code]; where over it, as
+## [code]latitude_deg[/code] and [code]longitude_deg[/code] of the ground below;
+## its look, as [code]pitch_deg[/code] and [code]heading_deg[/code], and
+## [code]north_deg[/code], the target's north on screen; [code]tracking[/code]
+## and [code]up_locked[/code]; the lens, as [code]focal_length_mm[/code] or
+## [code]field_of_view_deg[/code].[br][br]
+##
+## [code]horizon[/code]: where the target's horizon crosses the middle of the
+## view, as [code]y[/code] or a [code]zone[/code] ([code]"bottom"[/code] if
+## neither), and [code]tilt_deg[/code] (level if left out). The camera is as low
+## as it comes unless its distance is asked.[br][br]
+##
+## [code]bodies[/code]: each with its [code]name[/code] and where its center
+## goes in the view, as [code]x[/code] and [code]y[/code] or a
+## [code]zone[/code]; with a horizon, its [code]elevation_deg[/code] above it may
+## stand for [code]y[/code]. The target's own entry may ask its place, without a
+## horizon; its size, as [code]view_fraction[/code] or
+## [code]angular_diameter_deg[/code]; and its light, as [code]lit_fraction[/code]
+## and [code]lit_from[/code]. A body named without a place goes where it shows:
+## above the horizon, or across the view from the target.[br][br]
+##
+## A zone puts a body halfway from the view's center to its edges. Where over
+## the target the camera goes is set by what is asked first: the ground below,
+## then the bodies in their order, then the light. It meets two of these, and
+## the rest as they fall; what is left free is chosen to show the target lit,
+## keep the bodies asked for in sight and move the camera least.[br][br]
+##
+## Returns [code]{"framing": Dictionary, "unmet": Array}[/code]: what
+## [method get_view_framing] measures where the camera comes to rest, and an
+## entry for each key it measures off from what was asked, with
+## [code]wanted[/code], [code]got[/code] and, where known, [code]why[/code].
+## An empty [code]unmet[/code] means the view shows all that was asked.
+func set_view_framing(framing: Dictionary, is_camera_instant_move := false) -> Dictionary:
+	const MAX_BODIES := 24 # enough to find any body asked for
+	var camera := get_viewport().get_camera_3d()
+	if camera is not IVCamera:
+		return {"_error": {"code": 5, "message": "Composing a view needs an IVCamera"}}
+	var ivcamera: IVCamera = camera
+	var composer := IVFramingComposer.new(ivcamera, framing)
+	var pose := composer.solve()
+	if pose.has("_error"):
+		return pose
+	var target: IVBody = pose["target"]
+	var field_of_view: float = pose["field_of_view"]
+	if field_of_view != ivcamera.fov:
+		ivcamera.set_field_of_view(field_of_view)
+	var view := IVView.create()
+	view.flags = IVView.ViewFlags.VIEWFLAGS_ALL_CAMERA
+	view.target_name = target.name
+	view.camera_flags = pose["camera_flags"]
+	view.view_position = pose["view_position"]
+	view.view_rotations = pose["view_rotations"]
+	view.set_state(is_camera_instant_move)
+	var measured := _measure_resting_view(ivcamera, MAX_BODIES)
+	return {"framing": measured, "unmet": composer.get_unmet(measured)}
+
+
 ## Whether an automation client may use [param member] now: a view applies only
 ## to a started simulator.
 func is_automation_available(member: StringName) -> bool:
 	match member:
-		&"set_table_view", &"set_view", &"get_view_description", &"get_view_framing":
+		&"set_table_view", &"set_view", &"set_view_framing":
+			return IVStateManager.started
+		&"get_view_description", &"get_view_framing":
 			return IVStateManager.started
 	return true
 
@@ -319,7 +387,9 @@ func is_automation_available(member: StringName) -> bool:
 func _measure_resting_view(camera: Camera3D, max_bodies: int) -> Dictionary:
 	if camera is IVCamera:
 		var ivcamera: IVCamera = camera
-		return IVFraming.measure_from(camera, ivcamera.get_resting_transform(), max_bodies)
+		if ivcamera.target is IVBody:
+			var target: IVBody = ivcamera.target
+			return IVFraming.measure_at(camera, target, ivcamera.get_resting_pose(), max_bodies)
 	return IVFraming.measure(camera, max_bodies)
 
 

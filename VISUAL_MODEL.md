@@ -10,8 +10,8 @@ orbits, rotation, time and scale, the 64-bit "truth" for astronomical scales tha
 everything here renders and never modifies. [PHOTOMETRIC_MODEL.md](PHOTOMETRIC_MODEL.md)
 covers how bright each pixel is when physical light is enabled. This document covers where
 everything is, how big it renders, what stands between it and the light, how the mouse
-identifies items on the screen, how what the camera shows is measured, and how the camera
-moves from where it is. A system that has both a photometric and a spatial face
+identifies items on the screen, how what the camera shows is measured and composed, and how
+the camera moves from where it is. A system that has both a photometric and a spatial face
 (rings, the sun, the star field) appears in both this document and the photometric one,
 split by concern and cross-referenced. A fourth document is not a sibling but a plan:
 [IVBody_REDESIGN_v0.3.md](IVBody_REDESIGN_v0.3.md) is the v0.3 rework of `IVBody`, and it
@@ -1185,17 +1185,22 @@ reasoning from the pose it sent, or from a screenshot.
 its right, y from −1 at the bottom to 1 at the top, the same at any window size, display
 scale or render scale; a pixel of a W × H image is ((x + 1) W / 2, (1 − y) H / 2). A zone is
 a third of the frame's width by a third of its height, and a direction on screen is one of
-the eight zones around the center, at 45° steps. Everything is computed from camera-relative
-vectors, which origin shifting keeps small, so float32 positions give directions to ~1e-7
-rad even at 10 au: screen positions agree with `Camera3D.unproject_position()` to 0.05 px.
+the eight zones around the center, at 45° steps. Everything is computed from the camera
+target's center, every body placed from it at orbit precision by `IVBody.get_offset_to()`,
+which sums 64-bit translations up the tree, so a view measured where a move ends, however far
+from where the camera is now, is as exact as the view at hand: screen positions agree with
+`Camera3D.unproject_position()` to 0.05 px. Global positions would not serve: they are
+float32 and shifted to the camera, so seen from the system view, 70 au out, a body is placed
+to within about 1,000 km, and a pose 2,085 km from the Moon measured from there was off by 9°.
 
-**Bodies in view** are the visible bodies whose spheres reach into the frustum, the far plane
-excluded since farwarp draws beyond it; a sleeping body is hidden, its position stale. A disc
-wholly behind a nearer one is left out, and one partly behind names it. A disc taller than 4%
-of the frame is sampled on a grid over the frame (27 rows), nearest disc first, for the share
-of the frame it covers and where that part lies: a body filling the bottom of the frame has
-its center far below it, so its zone comes from what is in view. A smaller disc's share is
-its area.
+**Bodies in view** are the visible bodies whose spheres reach into the frustum the camera has
+where it is measured: its far plane excluded, since farwarp draws beyond it, and its near
+plane a tenth of its distance from its target, as `IVCamera` sets it there. A sleeping body
+isn't drawn, and is left out. A disc wholly behind a nearer one is left out, and one partly
+behind names it. A disc taller than 4% of the frame is sampled on a grid over the frame (27
+rows), nearest disc first, for the share of the frame it covers and where that part lies: a
+body filling the bottom of the frame has its center far below it, so its zone comes from what
+is in view. A smaller disc's share is its area.
 
 **Lighting.** A body's lit share is the share of its disc in view that faces its star. For a
 distant disc that is the phase law, (1 + cos α) / 2. Close by, the camera sees less than a
@@ -1231,8 +1236,83 @@ radii; the latitude and longitude of the ground below, in the frame the GUI show
 from the target's center it looks; the pitch and heading of its look against local level
 and north; the target's north on screen; and the Sun's elevation at the ground below.
 
-Composing a camera pose from a framing in the same terms — the inverse — is in the TODO
+The inverse, a view composed from a framing in the same terms, is *Composing a view*,
 below.
+
+## Composing a view
+
+A view asked for in the terms *Framing* measures — "the Moon's horizon across the bottom,
+Earth above it on the right", "Saturn from 20° above its rings with Titan to its left", "Earth
+as a thin crescent lit from the right" — is composed by `IVViewManager.set_view_framing()`.
+`IVFramingComposer` (`ui_components/framing_composer.gd`) solves the request for a camera
+pose; the view manager applies it as an `IVView`, as a view button applies one, and measures
+the view where the camera comes to rest. What that measures off from the request comes back
+with what was asked, what was got and, where the composer knows, why, so a client checks the
+view rather than trusting the pose it sent. A request takes the keys `get_view_framing()`
+returns, as few as it needs, and a framing it returned is taken whole: composed again, it
+gives the same view.
+
+**Seven degrees of freedom**: the camera's direction from its target (2), its distance (1),
+its aim (2), its roll (1) and its lens (1). The lens is asked or kept. The distance is asked,
+as radii, an altitude or a distance, or as the target's angular size or share of the view; for
+a horizon it is the lowest the camera comes; otherwise it is the perspective distance a
+selection keeps, so the target shows at the size the view had. The rest falls to closed forms,
+a request at a time.
+
+- **Where the camera is.** Each request on it puts the camera's direction from the target on a
+  circle. A latitude is a cone about the target's axis, a longitude a meridian, and the
+  target's lit share a cone about its star at the phase angle. A body placed with the target
+  in the view must be as far from it, seen from the camera, as the rays through their two
+  places are apart: the camera is on a spindle torus through both (Lino and Christie's "toric
+  space", 2015), which the sphere of the distance cuts in a circle about the body's direction
+  whose size the law of sines gives — two circles, where the body may be nearer than the
+  target or beyond it. A body placed above a horizon is at an elevation above level that its
+  place gives in a view pitched to the horizon, or its `elevation_deg` gives: a cone about its
+  direction, parallax included, whose size a quadratic gives. Two circles fix the direction
+  where they cross. The ground below is asked first, then the bodies in their order, then the
+  light; a third request is met only as it falls.
+- **What is left free** — an angle around one circle, a choice among crossings, or with
+  nothing asked of where the camera is, the whole sphere — goes to a scan: the target sunlit
+  where the camera sees it (the ground below a disc, the horizon ahead), every body asked for
+  in sight and not behind the target's disc, and the least move from the camera's direction
+  now.
+- **The look.** Without a horizon, the camera aims the target's center at its place and rolls
+  the first body placed onto its own: one rotation maps the two rays onto the two directions.
+  Without a second body it rolls to put the target's north or its sunlit side where asked, or
+  else keeps up locked, turned as its keys turn it. For a horizon, it pitches from level until
+  the ray up the middle of the view meets the limb, a cone the dip below level, where asked,
+  rolls to the tilt asked, and turns about the vertical to put the first body across the view
+  where asked.
+
+**Measured, not reckoned.** A share of the view and a lit share are sampled, as the
+measurement samples them (`IVFraming.get_disc_shares()`): a disc off center projects larger
+than its angular size says, and close by a crescent is thinner than its phase angle says. The
+composer corrects the distance by the disc's area and the light by a secant step on the phase,
+and measures again, up to five times. Bodies are placed at orbit precision from the target's
+center (`IVBody.get_offset_to()`), wherever the camera is when the view is asked for.
+
+**Up lock** levels the camera to its tracking frame's north, not to the local vertical. A view
+that needs roll from that north — a level horizon facing anywhere but along the frame's
+meridian, a second body off the target's vertical, the target's north or sunlit side placed —
+leaves up unlocked; any other view locks it.
+
+**Accuracy.** Composed at the Moon, Earth, Mars, Jupiter and Saturn — the Moon's horizon with
+Earth or the Sun placed above it, a body placed and sized, a crescent lit from one side, two
+bodies placed together, a latitude, the target's north up, a tilted horizon, and a framing
+read back — every request was met. Bodies fell at their places to the measurement's rounding,
+0.0001 of the frame's half-width; horizons at their height and tilt exactly; an elevation to
+0.01°; a share of the view or a lit share to 0.003. A framing read back moved bodies by at
+most 0.0014, from the rounding of the north it was read with. The view measured in the frame
+the request was made matched the view at rest exactly, from the system view 70 au out as from
+nearby. A request takes 20 to 35 ms.
+
+**Limits.** The camera comes no closer than 1.2 perspective radii, so a horizon is seen from
+orbit (*Moving from the current view*), nor farther than `IVCoreSettings.max_camera_distance`.
+A body too near the target to be that far from it in the view from the distance asked, or that
+high above its horizon, can't be placed; two requests whose circles don't cross are met by the
+first one's nearest approach to the second. Bodies are where they are now, a body asleep until
+the camera nears it is checked from its orbit until it is drawn, and a framing the tracking
+frame doesn't hold drifts as time runs.
 
 ## Moving from the current view
 
@@ -1264,15 +1344,15 @@ and a nudge's end is known when it begins. A roll unlocks up, as roll given to a
 **Where a move ends.** An assistant asks what the user sees in the frame it moves the camera,
 before the camera has moved at all, so the view tools measure where it comes to rest.
 `IVCamera.get_resting_view()` applies the input the camera has yet to take, accumulated and
-scheduled, to the view its move is going to, and `get_resting_transform()` places that for
-`IVFraming.measure_from()`. It applies the input in 0.25° steps, since the camera takes it a
-little each frame and turns on more than one axis depend on their order. Measured at Earth
-and at a lunar horizon, the view each of the twelve moves was predicted to end at matched the
-view at rest to 0.0001 of the frame's half-width (0.1 px at 1920 × 1080), most of them
-exactly, and so did two nudges in one frame and a view change. Bodies are where they are
-now: with time running, the view at rest differs by how far they move meanwhile, and a body
-asleep until the camera nears it, such as a moon of the planet a view change heads for, is
-missing until it wakes.
+scheduled, to the view its move is going to, and `get_resting_pose()` places that, relative
+to the target, for `IVFraming.measure_at()`. It applies the input in 0.25° steps, since the
+camera takes it a little each frame and turns on more than one axis depend on their order.
+Measured at Earth and at a lunar horizon, the view each of the twelve moves was predicted to
+end at matched the view at rest to 0.0001 of the frame's half-width (0.1 px at 1920 × 1080),
+most of them exactly, and so did two nudges in one frame and a view change. Bodies are where
+they are now: with time running, the view at rest differs by how far they move meanwhile, and
+a body asleep until the camera nears it, such as a moon of the planet a view change heads
+for, is missing until it wakes.
 
 **Limits.** With up locked, latitude and pitch keep within 85.7° (`IVCamera.POLE_LIMITER`), and
 the camera comes no closer than 1.2 perspective radii. `nudge_camera()` returns how far it
@@ -1576,24 +1656,13 @@ this is the spatial one.
 - **The display scale is unverified in a browser.** *Pixel spaces* was verified on Windows
   only; the web path (devicePixelRatio, re-read every frame for zoom) has not been run in an
   export, and neither has the macOS and Wayland `dpi_changed` path.
-- **Composing a view from its framing.** The inverse of *Framing*: a framing in the same
-  terms — what the camera is near, its distance or altitude, where named bodies and the
-  horizon fall, the light, the roll — solved for a camera pose and applied as an `IVView`,
-  the way the view buttons apply one. Most of the camera's seven degrees of freedom
-  (direction from the target, distance, aim, roll, lens) fall to closed forms, constraint by
-  constraint: an elevation above the horizon puts the camera on a cone about the other body's
-  direction; two bodies at two screen points put it on a torus about the line between them
-  (Lino and Christie's "toric space", 2015). What remains, usually one angle, goes to
-  preference — sunlit ground, nothing named hidden, least travel — and a measure-and-correct
-  pass or two absorbs what the closed forms simplify. It needs `IVCamera` to expose the
-  conversion from a pose to `view_position` and `view_rotations` that it keeps privately
-  (`_get_view_position()`, `_get_view_rotations()`). What it must respect, or report: the
-  camera's floor at 1.2 perspective radii, so a horizon is seen from orbit, never the surface;
-  up lock levels to the tracking frame's north, not the local vertical, so a level horizon
-  facing anywhere else needs roll and leaves up unlocked (a horizon-level up mode would serve
-  low views); GUI panels over the frame, where a Planetarium assistant's own panel sits at
-  the bottom center, just where a horizon goes; a framing no tracking frame holds drifts as
-  time runs; and requests that conflict need a priority order and a note of what was dropped.
+- **Composing around the GUI.** A zone's place is halfway to the view's edges, where a
+  project's panels can cover it: the Planetarium's Info panel is at the top right, and its
+  assistant's own panel at the bottom center, just where a horizon goes. The composer should
+  frame within the part of the view nothing covers, which needs the GUI to say where that is.
+- **A horizon-level up mode.** Up lock levels to the tracking frame's north, so a level horizon
+  facing anywhere else is composed with up unlocked, and the camera's keys then turn it about
+  its own axes. An up mode that levels to the local vertical would serve low views.
 - **Stored framings.** A view that kept its framing instead of its pose would re-solve at any
   date and survive changes to the tracking frames, which a cached view does not; a mode could
   hold a framing while time runs.

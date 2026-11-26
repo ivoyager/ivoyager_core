@@ -46,10 +46,16 @@ const DIRECTIONS: Array[String] = [
 
 const KM := IVUnits.KM
 
+const _LARGE_DISC := 0.04 # share of the frame's height from which a disc is sampled
+const _FRAME_ROWS := 27 # of the grid of samples over the frame
+const _DISC_SAMPLES := 48 # a side of the grid over a disc wholly in the frame
+
 
 var _camera: Camera3D
+var _target: IVBody # with one, positions are from its center
 var _basis: Basis
-var _origin: Vector3
+var _origin: Vector3 # the camera's
+var _near: float # the near plane's distance
 var _half_frame: Vector2 # half the frame's width and height, one unit in front of the camera
 var _discs: Array[Disc] = [] # bodies in view, largest first
 var _n_samples := 0
@@ -62,19 +68,96 @@ var _horizon_dip := 0.0
 ## Returns what [param camera] shows, as [method IVViewManager.get_view_framing]
 ## describes it, listing up to [param max_bodies] bodies.
 static func measure(camera: Camera3D, max_bodies := 12) -> Dictionary:
-	return measure_from(camera, camera.global_transform, max_bodies)
-
-
-## As [method measure], but with [param camera] at [param camera_transform], a
-## global transform it may have later, such as where a move ends
-## ([method IVCamera.get_resting_transform]). Bodies are where they are now.
-static func measure_from(camera: Camera3D, camera_transform: Transform3D, max_bodies := 12
-		) -> Dictionary:
-	var framing := IVFraming.new(camera, camera_transform)
+	var target: IVBody
+	if camera is IVCamera:
+		var ivcamera: IVCamera = camera
+		if ivcamera.target is IVBody:
+			target = ivcamera.target
+	var pose := camera.global_transform
+	if target:
+		pose.origin -= target.global_position
+	var framing := IVFraming.new(camera, target, pose)
 	return framing._get_framing(max_bodies)
 
 
-static func _get_zone(screen_position: Vector2) -> String:
+## As [method measure], but with [param camera] at [param pose], relative to
+## [param target] as [method IVCamera.view_to_pose] returns one: where a move
+## ends ([method IVCamera.get_resting_pose]), or any pose at a body. Bodies are
+## where they are now, placed at orbit precision, so a pose far from where the
+## camera is now measures as well as one near it.
+static func measure_at(camera: Camera3D, target: IVBody, pose: Transform3D, max_bodies := 12
+		) -> Dictionary:
+	var framing := IVFraming.new(camera, target, pose)
+	if camera is IVCamera: # its near plane there, not here
+		framing._near = IVCamera.NEAR_MULTIPLIER * pose.origin.length()
+	return framing._get_framing(max_bodies)
+
+
+## Returns half the width and height of [param camera]'s frame one unit in front
+## of it, the tangents of half its fields of view; with [param field_of_view] in
+## degrees in place of its own.
+static func get_half_frame(camera: Camera3D, field_of_view := NAN) -> Vector2:
+	if is_nan(field_of_view):
+		field_of_view = camera.fov
+	var viewport_size := camera.get_viewport().get_visible_rect().size
+	var aspect := viewport_size.x / viewport_size.y
+	var tan_half_fov := tan(deg_to_rad(field_of_view) / 2.0)
+	if camera.keep_aspect == Camera3D.KEEP_WIDTH:
+		return Vector2(tan_half_fov, tan_half_fov / aspect)
+	return Vector2(tan_half_fov * aspect, tan_half_fov)
+
+
+## Returns [code]Vector2(view_fraction, lit_fraction)[/code] of a sphere alone in
+## the view, as [method measure] reckons them for a body: the share of the frame
+## it covers and the sunlit share of that part. [param center] is from the
+## camera and [param star_direction] a unit direction from the sphere to its star,
+## both in camera space; without a star (zero), lit_fraction is NAN.
+## [param half_frame] is as [method get_half_frame] returns it.
+static func get_disc_shares(half_frame: Vector2, center: Vector3, radius: float,
+		star_direction: Vector3) -> Vector2:
+	var distance := center.length()
+	var axis := center / distance
+	var angular_radius := asin(minf(radius / distance, 1.0))
+	var has_star := star_direction != Vector3.ZERO
+	if angular_radius < _LARGE_DISC * atan(half_frame.y):
+		var view_fraction := PI * tan(angular_radius) ** 2 / (4.0 * half_frame.x * half_frame.y)
+		var lit_fraction := NAN
+		if has_star:
+			lit_fraction = (1.0 + cos(star_direction.angle_to(-axis))) / 2.0
+		return Vector2(minf(view_fraction, 1.0), lit_fraction)
+	var cos_radius := cos(angular_radius)
+	var n_columns := maxi(roundi(_FRAME_ROWS * half_frame.x / half_frame.y), 1)
+	var n_covered := 0
+	var n_lit := 0
+	for column in n_columns:
+		var x := (2.0 * column + 1.0) / n_columns - 1.0
+		for row in _FRAME_ROWS:
+			var y := (2.0 * row + 1.0) / _FRAME_ROWS - 1.0
+			var ray := Vector3(x * half_frame.x, y * half_frame.y, -1.0).normalized()
+			if ray.dot(axis) <= cos_radius:
+				continue
+			n_covered += 1
+			if has_star and _is_sunlit(ray, center, radius, star_direction):
+				n_lit += 1
+	var shares := Vector2(float(n_covered) / (n_columns * _FRAME_ROWS), NAN)
+	if !has_star:
+		return shares
+	var is_wholly_in_frame := center.z < -radius
+	for side: float in [-1.0, 1.0]:
+		var edge_normals: Array[Vector3] = [Vector3(side, 0.0, half_frame.x),
+				Vector3(0.0, side, half_frame.y)]
+		for edge_normal in edge_normals:
+			if edge_normal.normalized().dot(center) > -radius:
+				is_wholly_in_frame = false
+	if is_wholly_in_frame:
+		shares.y = _get_disc_lit_share(axis, distance, radius, angular_radius, star_direction)
+	elif n_covered:
+		shares.y = float(n_lit) / n_covered
+	return shares
+
+
+## Returns the zone of [constant ZONES] that [param screen_position] lies in.
+static func get_zone(screen_position: Vector2) -> String:
 	return ZONES[(_get_third(screen_position.y) + 1) * 3 + _get_third(screen_position.x) + 1]
 
 
@@ -128,27 +211,21 @@ static func _get_limb_crossings(fixed: float, center_fixed: float, center_free: 
 
 
 
-func _init(camera: Camera3D, camera_transform: Transform3D) -> void:
+func _init(camera: Camera3D, target: IVBody, pose: Transform3D) -> void:
 	_camera = camera
-	_basis = camera_transform.basis.orthonormalized()
-	_origin = camera_transform.origin
-	var viewport_size := camera.get_viewport().get_visible_rect().size
-	var aspect := viewport_size.x / viewport_size.y
-	var tan_half_fov := tan(deg_to_rad(camera.fov) / 2.0)
-	if camera.keep_aspect == Camera3D.KEEP_WIDTH:
-		_half_frame = Vector2(tan_half_fov, tan_half_fov / aspect)
-	else:
-		_half_frame = Vector2(tan_half_fov * aspect, tan_half_fov)
+	_target = target
+	_basis = pose.basis.orthonormalized()
+	_origin = pose.origin
+	_near = camera.near
+	_half_frame = get_half_frame(camera)
 
 
 
 func _get_framing(max_bodies: int) -> Dictionary:
 	var ivcamera: IVCamera
-	var target: IVBody
 	if _camera is IVCamera:
 		ivcamera = _camera
-		if ivcamera.target is IVBody:
-			target = ivcamera.target
+	var target := _target
 	_collect_discs()
 	_find_hidden_discs()
 	var horizon := _get_horizon(target)
@@ -174,6 +251,13 @@ func _get_framing(max_bodies: int) -> Dictionary:
 	return framing
 
 
+# From the target's center at orbit precision, or without a target, global.
+func _get_position(body: IVBody) -> Vector3:
+	if _target:
+		return _target.get_offset_to(body)
+	return body.global_position
+
+
 # Where a camera-space direction in front of the camera falls in the frame.
 func _get_screen_position(camera_space: Vector3) -> Vector2:
 	return Vector2(camera_space.x, camera_space.y) / (-camera_space.z * _half_frame)
@@ -182,7 +266,7 @@ func _get_screen_position(camera_space: Vector3) -> Vector2:
 # The view's near plane and edges, facing out. Not its far plane: farwarp draws
 # bodies beyond it.
 func _get_frustum_planes() -> Array[Plane]:
-	var planes: Array[Plane] = [Plane(_basis.z, _origin - _basis.z * _camera.near)]
+	var planes: Array[Plane] = [Plane(_basis.z, _origin - _basis.z * _near)]
 	for side: float in [-1.0, 1.0]:
 		planes.append(Plane(_basis * Vector3(side, 0.0, _half_frame.x).normalized(), _origin))
 		planes.append(Plane(_basis * Vector3(0.0, side, _half_frame.y).normalized(), _origin))
@@ -192,9 +276,9 @@ func _get_frustum_planes() -> Array[Plane]:
 func _collect_discs() -> void:
 	var planes := _get_frustum_planes()
 	for body: IVBody in IVBody.bodies.values():
-		if !body.is_visible_in_tree(): # asleep, its position stale; or outside its lifespan
+		if !body.is_visible_in_tree(): # not drawn: asleep, or outside its lifespan
 			continue
-		var center := body.global_position
+		var center := _get_position(body)
 		var is_outside := false
 		var is_wholly_inside := true
 		for plane in planes:
@@ -241,7 +325,7 @@ func _get_horizon(target: IVBody) -> Dictionary:
 	if !target or target.flags & IVBody.BodyFlags.BODYFLAGS_SPACECRAFT:
 		return {}
 	var radius := target.mean_radius
-	var offset := target.global_position - _origin
+	var offset := _get_position(target) - _origin
 	var distance := offset.length()
 	if radius <= 0.0 or distance <= radius:
 		return {}
@@ -287,9 +371,9 @@ func _get_horizon(target: IVBody) -> Dictionary:
 	}
 	if center_ys.size() == 1:
 		horizon["y"] = snappedf(center_ys[0], 0.0001)
-		horizon["zone"] = _get_zone(Vector2(0.0, center_ys[0]))
+		horizon["zone"] = get_zone(Vector2(0.0, center_ys[0]))
 	else:
-		horizon["zone"] = _get_zone((ends[0] + ends[1]) / 2.0)
+		horizon["zone"] = get_zone((ends[0] + ends[1]) / 2.0)
 	return horizon
 
 
@@ -298,9 +382,7 @@ func _get_horizon(target: IVBody) -> Dictionary:
 # body filling the bottom of the frame has its center far below it, and the part
 # in view may be all night side while most of its disc is day.
 func _sample_coverage() -> void:
-	const LARGE_DISC := 0.04 # share of the frame's height
-	const SAMPLE_ROWS := 27
-	var min_angular_radius := LARGE_DISC * atan(_half_frame.y)
+	var min_angular_radius := _LARGE_DISC * atan(_half_frame.y)
 	var sampled_discs: Array[Disc] = []
 	for disc in _discs:
 		if disc.is_hidden:
@@ -316,12 +398,12 @@ func _sample_coverage() -> void:
 	for disc in sampled_discs:
 		cos_radii.append(cos(disc.angular_radius))
 		centers.append(disc.camera_space * disc.distance)
-	var n_columns := maxi(roundi(SAMPLE_ROWS * _half_frame.x / _half_frame.y), 1)
-	_n_samples = n_columns * SAMPLE_ROWS
+	var n_columns := maxi(roundi(_FRAME_ROWS * _half_frame.x / _half_frame.y), 1)
+	_n_samples = n_columns * _FRAME_ROWS
 	for column in n_columns:
 		var x := (2.0 * column + 1.0) / n_columns - 1.0
-		for row in SAMPLE_ROWS:
-			var y := (2.0 * row + 1.0) / SAMPLE_ROWS - 1.0
+		for row in _FRAME_ROWS:
+			var y := (2.0 * row + 1.0) / _FRAME_ROWS - 1.0
 			var ray := Vector3(x * _half_frame.x, y * _half_frame.y, -1.0).normalized()
 			for i in sampled_discs.size():
 				var disc := sampled_discs[i]
@@ -337,27 +419,25 @@ func _sample_coverage() -> void:
 
 
 # The sunlit share of a disc wholly in the frame, on a grid over the disc itself:
-# the frame's grid is too coarse for a thin crescent.
-func _get_lit_share(disc: Disc) -> float:
-	const SAMPLES := 48 # a side
-	var axis := disc.camera_space
+# the frame's grid is too coarse for a thin crescent. Camera space.
+static func _get_disc_lit_share(axis: Vector3, distance: float, radius: float,
+		angular_radius: float, star_direction: Vector3) -> float:
 	var across := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
 	var along := axis.cross(across)
-	var center := axis * disc.distance
-	var radius := disc.body.mean_radius
-	var cos_radius := cos(disc.angular_radius)
-	var tan_radius := tan(disc.angular_radius)
+	var center := axis * distance
+	var cos_radius := cos(angular_radius)
+	var tan_radius := tan(angular_radius)
 	var n_on_disc := 0
 	var n_lit := 0
-	for i in SAMPLES:
-		var a := ((2.0 * i + 1.0) / SAMPLES - 1.0) * tan_radius
-		for j in SAMPLES:
-			var b := ((2.0 * j + 1.0) / SAMPLES - 1.0) * tan_radius
+	for i in _DISC_SAMPLES:
+		var a := ((2.0 * i + 1.0) / _DISC_SAMPLES - 1.0) * tan_radius
+		for j in _DISC_SAMPLES:
+			var b := ((2.0 * j + 1.0) / _DISC_SAMPLES - 1.0) * tan_radius
 			var ray := (axis + across * a + along * b).normalized()
 			if ray.dot(axis) <= cos_radius:
 				continue
 			n_on_disc += 1
-			if _is_sunlit(ray, center, radius, disc.star_direction):
+			if _is_sunlit(ray, center, radius, star_direction):
 				n_lit += 1
 	return float(n_lit) / n_on_disc if n_on_disc else 0.0
 
@@ -387,7 +467,7 @@ func _get_body_entry(disc: Disc) -> Dictionary:
 		if disc.covered_samples:
 			place = disc.covered_sum / disc.covered_samples
 	if place.is_finite():
-		entry["zone"] = _get_zone(place)
+		entry["zone"] = get_zone(place)
 	entry["view_fraction"] = snappedf(minf(view_fraction, 1.0), 0.0001)
 	entry["angular_diameter_deg"] = snappedf(rad_to_deg(2.0 * disc.angular_radius), 0.001)
 	entry["distance_km"] = snappedf(disc.distance / KM, 0.1)
@@ -404,12 +484,13 @@ func _add_lighting(entry: Dictionary, disc: Disc) -> void:
 	var star := disc.body.star
 	if !star or star == disc.body:
 		return
-	var to_star := (star.global_position - disc.body.global_position).normalized()
+	var to_star := disc.body.get_offset_to(star).normalized()
 	# The phase angle's share holds for a distant disc only: close by, the camera
 	# sees less than a hemisphere, which thins a crescent.
 	var lit_fraction := (1.0 + cos(to_star.angle_to(-disc.direction))) / 2.0
 	if disc.is_sampled and disc.is_wholly_in_frame:
-		lit_fraction = _get_lit_share(disc)
+		lit_fraction = _get_disc_lit_share(disc.camera_space, disc.distance, disc.body.mean_radius,
+				disc.angular_radius, disc.star_direction)
 	elif disc.is_sampled and disc.covered_samples:
 		lit_fraction = float(disc.lit_samples) / disc.covered_samples
 	entry["lit_fraction"] = snappedf(lit_fraction, 0.001)
@@ -423,13 +504,15 @@ func _add_lighting(entry: Dictionary, disc: Disc) -> void:
 
 func _get_camera_entry(ivcamera: IVCamera, target: IVBody) -> Dictionary:
 	var entry := {}
+	if target:
+		entry["target"] = String(target.name)
+	elif ivcamera and ivcamera.target:
+		entry["target"] = String(ivcamera.target.name)
 	if ivcamera:
-		if ivcamera.target:
-			entry["target"] = String(ivcamera.target.name)
 		entry["tracking"] = _get_tracking(ivcamera.flags)
 		entry["up_locked"] = bool(ivcamera.flags & IVCamera.CameraFlags.CAMERAFLAGS_UP_LOCKED)
 	if target:
-		var offset := _origin - target.global_position
+		var offset := _origin - _get_position(target)
 		var forward := -_basis.z
 		entry["distance_km"] = snappedf(offset.length() / KM, 0.1)
 		entry["off_target_deg"] = snappedf(rad_to_deg(forward.angle_to(-offset)), 0.01)
@@ -470,7 +553,7 @@ func _add_ground_position(entry: Dictionary, target: IVBody, offset: Vector3) ->
 		entry["north_deg"] = snappedf(rad_to_deg(atan2(-screen_north.x, screen_north.y)), 0.1)
 	var star := target.star
 	if star and star != target:
-		var to_star := (star.global_position - target.global_position).normalized()
+		var to_star := target.get_offset_to(star).normalized()
 		var sun_elevation := asin(clampf(to_star.dot(up), -1.0, 1.0))
 		entry["sun_elevation_deg"] = snappedf(rad_to_deg(sun_elevation), 0.01)
 
@@ -490,7 +573,7 @@ func _get_star(target: IVBody) -> IVBody:
 func _get_sun_entry(star: IVBody, target: IVBody) -> Dictionary:
 	const HIDDEN := 0.005
 	const UNSHADOWED := 0.995
-	var offset := star.global_position - _origin
+	var offset := _get_position(star) - _origin
 	var distance := offset.length()
 	var direction := offset / distance
 	var camera_space := direction * _basis
@@ -502,7 +585,7 @@ func _get_sun_entry(star: IVBody, target: IVBody) -> Dictionary:
 		entry["y"] = snappedf(place.y, 0.0001)
 		is_in_frame = absf(place.x) <= 1.0 and absf(place.y) <= 1.0
 		if is_in_frame:
-			entry["zone"] = _get_zone(place)
+			entry["zone"] = get_zone(place)
 	entry["in_frame"] = is_in_frame
 	if Vector2(camera_space.x, camera_space.y).length() > 0.001:
 		entry["toward"] = _get_direction(atan2(camera_space.y, camera_space.x))
@@ -518,7 +601,8 @@ func _get_sun_entry(star: IVBody, target: IVBody) -> Dictionary:
 	for body: IVBody in IVBody.bodies.values():
 		if body == star or body.mean_radius <= 0.0 or !body.is_visible_in_tree():
 			continue
-		var body_offset := body.global_position - _origin
+		var body_position := _get_position(body)
+		var body_offset := body_position - _origin
 		var body_distance := body_offset.length()
 		var equatorial_radius := body.get_equatorial_radius()
 		if body_distance >= distance or body_distance <= equatorial_radius:
@@ -527,7 +611,7 @@ func _get_sun_entry(star: IVBody, target: IVBody) -> Dictionary:
 		if direction.angle_to(body_offset / body_distance) >= reach:
 			continue
 		var fraction := IVSunOcclusionManager.get_spheroid_occlusion_fraction(_origin, direction,
-				sun_angular_radius, body.global_position, body.get_north_axis(), equatorial_radius,
+				sun_angular_radius, body_position, body.get_north_axis(), equatorial_radius,
 				body.get_polar_radius())
 		spheroids_fraction *= fraction
 		if fraction < least_fraction:
@@ -536,7 +620,9 @@ func _get_sun_entry(star: IVBody, target: IVBody) -> Dictionary:
 	var lighting_fraction := 1.0
 	var occlusion_manager: IVSunOcclusionManager = IVGlobal.program.get(&"SunOcclusionManager")
 	if occlusion_manager:
-		lighting_fraction = occlusion_manager.get_sun_visible_fraction(_origin)
+		# It reckons from global positions; the star's own is current.
+		var global_origin := star.global_position + _origin - _get_position(star)
+		lighting_fraction = occlusion_manager.get_sun_visible_fraction(global_origin)
 	entry["visible_fraction"] = snappedf(minf(spheroids_fraction, lighting_fraction), 0.001)
 	if least_fraction < HIDDEN:
 		entry["hidden_by"] = String(occluder.name)
@@ -579,5 +665,4 @@ class Disc:
 			angular_radius = asin(body.mean_radius / distance)
 		var star := body.star
 		if star and star != body:
-			var to_star := star.global_position - body.global_position
-			star_direction = to_star.normalized() * camera_basis
+			star_direction = body.get_offset_to(star).normalized() * camera_basis
