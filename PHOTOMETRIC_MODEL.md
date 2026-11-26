@@ -201,6 +201,35 @@ invisible to the meter however much of the frame it fills (*A project's own ligh
 What metering decides is also what need not be drawn at all: see *Skipping what the camera
 has metered away*.
 
+### The viewer's exposure
+
+Some of what metering lets blow out it lets blow out on purpose: a thin crescent, a body at the
+frame's edge, and the ground below a horizon seen from the camera's floor, whose center lies
+frames below the view so the edge gate gives it no weight. That is the camera's taste, and it
+stays; a viewer who wants one of them shown overrides the meter instead. `auto = false` holds
+`manual_exposure_ev`, and `exposure_adjustment_ev` offsets either, within ±6 EV
+(`ADJUSTMENT_MIN_EV`, `ADJUSTMENT_MAX_EV`).
+
+`set_exposure(expose_for, adjustment_ev)` takes the request in a viewer's terms, which is how a
+user's assistant answers "expose for Earth" or "fix the blowout". A body named holds
+`get_body_exposure_ev(body)`: the lit candidate's own fully metered exposure,
+`metering_key / (lit luminance × gain)` with the albedo, sunlight, shadow and starlight floor
+metering uses (a star's disc, for a star), so the body renders as it would filling the view. No
+body meters, and the adjustment applies either way. At the Moon's horizon on 2026-11-26 the
+camera rested at +0.9 EV, the ground 20.7 stops over; held for the Moon, at −19.8 EV, it renders
+as metering renders the Moon with its center in view. Raising the horizon does the same
+without an override: at 24 mm the ground meters partly with the horizon at y 0.15 and fully at
+0.3, where its center comes near enough to the frame.
+
+Every change to the three overrides emits `overrides_changed`, and `IVExposureControl` shows
+it, so the control never shows a state the manager is not in. `reset_overrides_on_camera_move`
+(off by default; the Planetarium sets it) makes an override last for the view it was made in:
+any `IVCamera.move_started` — a selection, a view, a composition, a change of tracking or up
+lock — returns to auto, unadjusted, while the camera's own drags, keys and nudges keep it.
+`IVViewManager.get_view_framing()` reports the same terms while the camera is still: the
+exposure in force and, for each lit body, how many stops that is above its own
+(*Framing* in [VISUAL_MODEL.md](VISUAL_MODEL.md)).
+
 ## A project's own lighting
 
 A project that hangs a scene of its own inside the simulation
@@ -2317,7 +2346,9 @@ lever a capped pass cannot offer is one the shader does not need.
 | | `nightside_twilight_angle` | Horizon fade width on the last crescent sliver (close range). |
 | | `adapt_darken_ev_per_second` / `adapt_brighten_ev_per_second`, `snap_ev_threshold` | Adaptation rates and the instant-jump threshold. The rates are in WALL-CLOCK seconds (they describe the viewer's eye), which is why they carry no `IVUnits` factor where `nightside_twilight_angle` and `ambient_starlight_illuminance` do. |
 | | `default_albedo` | Metering albedo for bodies without a table value. |
-| | `auto`, `manual_exposure_ev`, `exposure_adjustment_ev` | Runtime overrides for a GUI: hold the metered result, replace it with a stated EV, or offset either. The defaults (auto, no adjustment) apply the metered result itself. |
+| | `auto`, `manual_exposure_ev`, `exposure_adjustment_ev` | Runtime overrides for a GUI or an assistant: hold the metered result, replace it with a stated EV, or offset either (within ±6 EV). The defaults (auto, no adjustment) apply the metered result itself. Any change emits `overrides_changed`. See *The viewer's exposure*. |
+| | `reset_overrides_on_camera_move` | Returns the overrides to auto, unadjusted, at each `IVCamera.move_started`, so an override lasts for its view (default false). |
+| | `set_exposure()`, `get_body_exposure_ev()`, `get_exposure_ev()` | Hold the exposure that shows a body's sunlit surface properly, or meter, with an adjustment; the EV a body needs; the EV in force. |
 | | `auto_exposure_ev` (read-only) | The metered and adapted result, in EV relative to the authored sky look. Live every frame whether or not `auto` is set, so a control can display it and hand it to manual without a jump. |
 | body tables | `albedo` | V-band geometric albedo: the asset-level target (a map's sphere mean) and, unless overridden, the metering albedo. |
 | | `meter_albedo` | Metering albedo where what the camera sees is not the map alone — a body whose shells add light over it. Earth only. |

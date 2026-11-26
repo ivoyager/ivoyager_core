@@ -274,7 +274,9 @@ func get_view_description() -> String:
 ## compass bearing; [code]north_deg[/code], the target's north on screen,
 ## counterclockwise from up; [code]sun_elevation_deg[/code] at the ground below;
 ## [code]field_of_view_deg[/code], [code]focal_length_mm[/code] and
-## [code]aspect[/code].[br][br]
+## [code]aspect[/code]. With physical light, and the camera still: its exposure,
+## as [code]exposure_ev[/code], [code]exposure_auto[/code] and
+## [code]exposure_adjustment_ev[/code] ([IVExposureManager]).[br][br]
 ##
 ## [code]horizon[/code], where the target's limb crosses the view in one arc:
 ## [code]y[/code] where it crosses the middle column, [code]zone[/code],
@@ -290,6 +292,8 @@ func get_view_description() -> String:
 ## covers; [code]angular_diameter_deg[/code]; [code]distance_km[/code];
 ## [code]lit_fraction[/code], the share of its disc in view that is sunlit, and
 ## [code]lit_from[/code], the direction of its sunlit side;
+## [code]overexposure_ev[/code], how many stops the exposure sits above the one
+## that shows its sunlit surface properly (below, if negative);
 ## [code]elevation_deg[/code] above the horizon; [code]partly_behind[/code], a
 ## nearer body.[br][br]
 ##
@@ -505,6 +509,7 @@ func _describe_body(body_data: Dictionary, field_of_view_deg: float) -> String:
 	const MIN_PERCENT_FRACTION := 0.01
 	const MIN_DISC := 0.005 # of the view's height; a smaller disc shows no phase
 	const WHOLLY_LIT := 0.99
+	const OVEREXPOSED_EV := 2.0 # its sunlit surface well past white
 	var parts := PackedStringArray()
 	var zone: String = body_data.get("zone", "")
 	if zone:
@@ -523,6 +528,9 @@ func _describe_body(body_data: Dictionary, field_of_view_deg: float) -> String:
 			var lit_from: String = body_data["lit_from"]
 			parts.append(tr(&"TXT_PERCENT_LIT_FROM_CONSTRUCTOR") % [roundi(lit_fraction * 100.0),
 					_get_zone_text(lit_from)])
+		var overexposure_ev: float = body_data.get("overexposure_ev", 0.0)
+		if overexposure_ev >= OVEREXPOSED_EV:
+			parts.append(tr(&"TXT_OVEREXPOSED"))
 	var elevation_deg: float = body_data.get("elevation_deg", -INF)
 	if elevation_deg > 0.0:
 		parts.append(tr(&"TXT_DEGREES_ABOVE_HORIZON_CONSTRUCTOR") % roundi(elevation_deg))

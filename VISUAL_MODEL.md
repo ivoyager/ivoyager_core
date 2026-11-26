@@ -1236,6 +1236,14 @@ radii; the latitude and longitude of the ground below, in the frame the GUI show
 from the target's center it looks; the pitch and heading of its look against local level
 and north; the target's north on screen; and the Sun's elevation at the ground below.
 
+**Exposure** belongs to the view the camera holds, so it is measured only there, with physical
+light on: not for a view the camera is moving to, nor for any other pose. The camera gets the
+exposure in force, whether it meters and the viewer's adjustment; each lit body gets how many
+stops that is above the exposure that shows its sunlit surface properly
+(`IVExposureManager.get_body_exposure_ev()`), and `get_view_description()` calls it
+overexposed from two stops over. Why metering lets some bodies blow out, and how a viewer
+overrides it, is *The viewer's exposure* in [PHOTOMETRIC_MODEL.md](PHOTOMETRIC_MODEL.md).
+
 The inverse, a view composed from a framing in the same terms, is *Composing a view*,
 below.
 
@@ -1294,7 +1302,9 @@ center (`IVBody.get_offset_to()`), wherever the camera is when the view is asked
 **Up lock** levels the camera to its tracking frame's north, not to the local vertical. A view
 that needs roll from that north — a level horizon facing anywhere but along the frame's
 meridian, a second body off the target's vertical, the target's north or sunlit side placed —
-leaves up unlocked; any other view locks it.
+leaves up unlocked; any other view locks it. A roll under 0.057° counts as none: a framing
+reports the target's north to 0.1°, and one read back from an up-locked view would otherwise
+ask a roll of up to 0.05° and come back unlocked.
 
 **Accuracy.** Composed at the Moon, Earth, Mars, Jupiter and Saturn — the Moon's horizon with
 Earth or the Sun placed above it, a body placed and sized, a crescent lit from one side, two

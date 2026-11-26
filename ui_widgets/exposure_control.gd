@@ -27,7 +27,9 @@ extends HBoxContainer
 ## relative to the authored sky look. Unchecking "Auto" replaces the readout
 ## with a SpinBox seeded from the current auto value, snapped to the nearest
 ## [member ev_step]; a second SpinBox adjusts in steps of [member ev_step] on top
-## of whichever of the two is in force.[br][br]
+## of whichever of the two is in force. It shows the manager's overrides however
+## they change: an assistant's [method IVExposureManager.set_exposure], or their
+## return to auto as the camera moves.[br][br]
 ##
 ## The widget's own [member Control.tooltip_text] shows over the whole widget
 ## wherever a control has no tooltip of its own. Set it before the widget is
@@ -43,7 +45,7 @@ extends HBoxContainer
 ## sun's own disc as the subject, so this only stops a runaway drag.
 const MANUAL_MIN_EV := -48.0
 ## Lowest settable exposure adjustment.
-const ADJUSTMENT_MIN_EV := -6.0
+const ADJUSTMENT_MIN_EV := IVExposureManager.ADJUSTMENT_MIN_EV
 ## Range anchors its step snapping on min_value, and a fractional step is not exactly
 ## representable, so every usable min lands zero at -1e-14 - which SpinBox renders
 ## as "-0.0". Past Range's rescale threshold (step * 1e14) it snaps around zero
@@ -77,6 +79,7 @@ func _ready() -> void:
 	_adjustment_spinbox.step = ev_step
 	_manual_spinbox.min_value = UNANCHORED_MIN
 	_adjustment_spinbox.min_value = UNANCHORED_MIN
+	_adjustment_spinbox.max_value = IVExposureManager.ADJUSTMENT_MAX_EV
 	for spinbox: SpinBox in [_manual_spinbox, _adjustment_spinbox]:
 		if !spinbox.tooltip_text: # a SpinBox ends the tooltip search at itself
 			spinbox.tooltip_text = tooltip_text
@@ -114,10 +117,8 @@ func _configure_after_core_inited() -> void:
 	_auto_ckbx.toggled.connect(_on_auto_toggled)
 	_manual_spinbox.value_changed.connect(_on_manual_value_changed)
 	_adjustment_spinbox.value_changed.connect(_on_adjustment_value_changed)
-	_auto_ckbx.set_pressed_no_signal(_exposure_manager.auto)
-	_manual_spinbox.set_value_no_signal(_exposure_manager.manual_exposure_ev)
-	_adjustment_spinbox.set_value_no_signal(_exposure_manager.exposure_adjustment_ev)
-	_update_auto_display()
+	_exposure_manager.overrides_changed.connect(_on_overrides_changed)
+	_on_overrides_changed()
 	_update_physical_active()
 	set_process(true)
 
@@ -133,6 +134,13 @@ func _update_physical_active() -> void:
 func _update_auto_display() -> void:
 	_auto_label.visible = _exposure_manager.auto
 	_manual_spinbox.visible = !_exposure_manager.auto
+
+
+func _on_overrides_changed() -> void:
+	_auto_ckbx.set_pressed_no_signal(_exposure_manager.auto)
+	_manual_spinbox.set_value_no_signal(_exposure_manager.manual_exposure_ev)
+	_adjustment_spinbox.set_value_no_signal(_exposure_manager.exposure_adjustment_ev)
+	_update_auto_display()
 
 
 func _on_auto_toggled(toggled_on: bool) -> void:

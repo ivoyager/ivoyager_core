@@ -50,9 +50,14 @@ const BODY_KEYS: Array[String] = [
 const _KM := IVUnits.KM
 # Keys of a measured framing that a view isn't composed from.
 const _MEASURED_KEYS: Array[String] = ["more", "sun"]
-const _MEASURED_CAMERA_KEYS: Array[String] = ["off_target_deg", "sun_elevation_deg", "aspect"]
+const _MEASURED_CAMERA_KEYS: Array[String] = [
+	"off_target_deg", "sun_elevation_deg", "aspect", "exposure_ev", "exposure_auto",
+	"exposure_adjustment_ev",
+]
 const _MEASURED_HORIZON_KEYS: Array[String] = ["body", "ends", "body_side", "dip_deg"]
-const _MEASURED_BODY_KEYS: Array[String] = ["in_frame", "distance_km", "partly_behind"]
+const _MEASURED_BODY_KEYS: Array[String] = [
+	"in_frame", "distance_km", "partly_behind", "overexposure_ev",
+]
 const _TARGET_ONLY_KEYS: Array[String] = [
 	"view_fraction", "angular_diameter_deg", "lit_fraction", "lit_from", "lit_from_deg",
 ]
@@ -70,7 +75,7 @@ const _RESIDUAL_TOLERANCE := 1e-4
 const _CORRECTION_PASSES := 5
 const _TRAVEL_WEIGHT := 0.5 # against sunlight's 1.0
 const _HIDDEN_PENALTY := 10.0
-const _MIN_ROLL := 1e-4 # radians; less is none, so up can stay locked
+const _MIN_ROLL := 1e-3 # radians; less is none, so up can stay locked (see Up lock)
 
 # How near a measured value must be to the one asked for to meet it.
 const _PLACE_TOLERANCE := 0.01 # of the frame's half-width or half-height

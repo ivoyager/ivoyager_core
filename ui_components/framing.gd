@@ -62,6 +62,9 @@ var _n_samples := 0
 var _horizon_body: IVBody
 var _horizon_up := Vector3.ZERO # from the horizon body's center through the camera
 var _horizon_dip := 0.0
+var _is_camera_view := false # the camera is at the pose, so its exposure is the view's
+var _exposure_manager: IVExposureManager # with physical light, for the camera's view only
+var _exposure_ev := 0.0
 
 
 
@@ -77,6 +80,7 @@ static func measure(camera: Camera3D, max_bodies := 12) -> Dictionary:
 	if target:
 		pose.origin -= target.global_position
 	var framing := IVFraming.new(camera, target, pose)
+	framing._is_camera_view = true
 	return framing._get_framing(max_bodies)
 
 
@@ -90,6 +94,7 @@ static func measure_at(camera: Camera3D, target: IVBody, pose: Transform3D, max_
 	var framing := IVFraming.new(camera, target, pose)
 	if camera is IVCamera: # its near plane there, not here
 		framing._near = IVCamera.NEAR_MULTIPLIER * pose.origin.length()
+	framing._is_camera_view = _is_camera_at(camera, target, pose)
 	return framing._get_framing(max_bodies)
 
 
@@ -183,6 +188,24 @@ static func _get_tracking(camera_flags: int) -> String:
 	return ""
 
 
+# Whether the camera is at the pose and staying there: only then is its
+# exposure the exposure of the view measured. Global positions are float32, so
+# "at" is within a small share of the distance.
+static func _is_camera_at(camera: Camera3D, target: IVBody, pose: Transform3D) -> bool:
+	const SAME_PLACE := 1e-3 # of the distance from the target
+	const SAME_LOOK := 0.9999 # cosine
+	if camera is IVCamera:
+		var ivcamera: IVCamera = camera
+		if ivcamera.is_moving:
+			return false
+	var origin := camera.global_position
+	if target:
+		origin -= target.global_position
+	if origin.distance_to(pose.origin) > SAME_PLACE * pose.origin.length():
+		return false
+	return camera.global_basis.z.dot(pose.basis.z.normalized()) > SAME_LOOK
+
+
 # Values of t where a camera-space ray grazes the cone of rays at angle
 # acos(sqrt(cos_squared)) around unit direction center. The ray is (fixed, t, -1)
 # or (t, fixed, -1), with center_fixed and center_free center's components along
@@ -226,6 +249,10 @@ func _get_framing(max_bodies: int) -> Dictionary:
 	if _camera is IVCamera:
 		ivcamera = _camera
 	var target := _target
+	if _is_camera_view and IVExposureManager.physical_active:
+		_exposure_manager = IVGlobal.program.get(&"ExposureManager")
+		if _exposure_manager:
+			_exposure_ev = _exposure_manager.get_exposure_ev()
 	_collect_discs()
 	_find_hidden_discs()
 	var horizon := _get_horizon(target)
@@ -472,6 +499,8 @@ func _get_body_entry(disc: Disc) -> Dictionary:
 	entry["angular_diameter_deg"] = snappedf(rad_to_deg(2.0 * disc.angular_radius), 0.001)
 	entry["distance_km"] = snappedf(disc.distance / KM, 0.1)
 	_add_lighting(entry, disc)
+	if _exposure_manager:
+		_add_overexposure(entry, body)
 	if _horizon_body and body != _horizon_body:
 		var elevation := asin(clampf(disc.direction.dot(_horizon_up), -1.0, 1.0)) + _horizon_dip
 		entry["elevation_deg"] = snappedf(rad_to_deg(elevation), 0.01)
@@ -502,6 +531,15 @@ func _add_lighting(entry: Dictionary, disc: Disc) -> void:
 	entry["lit_from_deg"] = snappedf(rad_to_deg(screen_angle), 0.1)
 
 
+func _add_overexposure(entry: Dictionary, body: IVBody) -> void:
+	var lit_fraction: float = entry.get("lit_fraction", 1.0) # a star's disc shines whole
+	if lit_fraction <= 0.0:
+		return
+	var body_ev := _exposure_manager.get_body_exposure_ev(body)
+	if !is_nan(body_ev):
+		entry["overexposure_ev"] = snappedf(_exposure_ev - body_ev, 0.1)
+
+
 func _get_camera_entry(ivcamera: IVCamera, target: IVBody) -> Dictionary:
 	var entry := {}
 	if target:
@@ -520,6 +558,10 @@ func _get_camera_entry(ivcamera: IVCamera, target: IVBody) -> Dictionary:
 	entry["field_of_view_deg"] = snappedf(_camera.fov, 0.01)
 	entry["focal_length_mm"] = snappedf(IVMath.get_focal_length_from_fov(_camera.fov), 0.1)
 	entry["aspect"] = snappedf(_half_frame.x / _half_frame.y, 0.001)
+	if _exposure_manager:
+		entry["exposure_ev"] = snappedf(_exposure_ev, 0.01)
+		entry["exposure_auto"] = _exposure_manager.auto
+		entry["exposure_adjustment_ev"] = _exposure_manager.exposure_adjustment_ev
 	return entry
 
 

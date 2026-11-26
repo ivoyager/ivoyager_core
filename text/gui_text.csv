@@ -290,6 +290,7 @@ TXT_MAXIMUM_SPEED,Maximum
 TXT_ORBIT_CONSTRUCTOR,%s (orbit)
 TXT_OUT_OF_VIEW_BEHIND_CAMERA,"out of view, behind the camera"
 TXT_OUT_OF_VIEW_TOWARD_CONSTRUCTOR,"out of view, toward the %s"
+TXT_OVEREXPOSED,overexposed
 TXT_OVER_CONSTRUCTOR,over %s
 TXT_PARTLY_BEHIND_CONSTRUCTOR,partly behind %s
 TXT_PAUSED,Paused
