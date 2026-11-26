@@ -62,7 +62,15 @@ var _horizon_dip := 0.0
 ## Returns what [param camera] shows, as [method IVViewManager.get_view_framing]
 ## describes it, listing up to [param max_bodies] bodies.
 static func measure(camera: Camera3D, max_bodies := 12) -> Dictionary:
-	var framing := IVFraming.new(camera)
+	return measure_from(camera, camera.global_transform, max_bodies)
+
+
+## As [method measure], but with [param camera] at [param camera_transform], a
+## global transform it may have later, such as where a move ends
+## ([method IVCamera.get_resting_transform]). Bodies are where they are now.
+static func measure_from(camera: Camera3D, camera_transform: Transform3D, max_bodies := 12
+		) -> Dictionary:
+	var framing := IVFraming.new(camera, camera_transform)
 	return framing._get_framing(max_bodies)
 
 
@@ -120,10 +128,10 @@ static func _get_limb_crossings(fixed: float, center_fixed: float, center_free: 
 
 
 
-func _init(camera: Camera3D) -> void:
+func _init(camera: Camera3D, camera_transform: Transform3D) -> void:
 	_camera = camera
-	_basis = camera.global_basis.orthonormalized()
-	_origin = camera.global_position
+	_basis = camera_transform.basis.orthonormalized()
+	_origin = camera_transform.origin
 	var viewport_size := camera.get_viewport().get_visible_rect().size
 	var aspect := viewport_size.x / viewport_size.y
 	var tan_half_fov := tan(deg_to_rad(camera.fov) / 2.0)
@@ -171,9 +179,18 @@ func _get_screen_position(camera_space: Vector3) -> Vector2:
 	return Vector2(camera_space.x, camera_space.y) / (-camera_space.z * _half_frame)
 
 
+# The view's near plane and edges, facing out. Not its far plane: farwarp draws
+# bodies beyond it.
+func _get_frustum_planes() -> Array[Plane]:
+	var planes: Array[Plane] = [Plane(_basis.z, _origin - _basis.z * _camera.near)]
+	for side: float in [-1.0, 1.0]:
+		planes.append(Plane(_basis * Vector3(side, 0.0, _half_frame.x).normalized(), _origin))
+		planes.append(Plane(_basis * Vector3(0.0, side, _half_frame.y).normalized(), _origin))
+	return planes
+
+
 func _collect_discs() -> void:
-	var planes := _camera.get_frustum()
-	planes.remove_at(1) # the far plane: farwarp draws bodies beyond it
+	var planes := _get_frustum_planes()
 	for body: IVBody in IVBody.bodies.values():
 		if !body.is_visible_in_tree(): # asleep, its position stale; or outside its lifespan
 			continue
@@ -516,7 +533,10 @@ func _get_sun_entry(star: IVBody, target: IVBody) -> Dictionary:
 		if fraction < least_fraction:
 			least_fraction = fraction
 			occluder = body
-	var lighting_fraction := IVSunOcclusionManager.camera_sun_visible_fraction
+	var lighting_fraction := 1.0
+	var occlusion_manager: IVSunOcclusionManager = IVGlobal.program.get(&"SunOcclusionManager")
+	if occlusion_manager:
+		lighting_fraction = occlusion_manager.get_sun_visible_fraction(_origin)
 	entry["visible_fraction"] = snappedf(minf(spheroids_fraction, lighting_fraction), 0.001)
 	if least_fraction < HIDDEN:
 		entry["hidden_by"] = String(occluder.name)

@@ -220,12 +220,13 @@ func get_names_in_collection(collection_name: String, is_cached: bool) -> Array[
 	return group
 
 
-## Returns what the user sees now as text in the user's language, a line each:
-## the selection; the camera's distance, the ground it is over, what it looks
-## at and its tracking; where the camera target's horizon crosses the view;
-## the bodies in view, largest first, each with where it lies in the view, its
-## share of the view and how it is lit; where the Sun is and what hides it; and
-## the date, time and speed. For an assistant and a screen reader alike;
+## Returns what the user sees as text in the user's language, a line each: the
+## selection; the camera's distance, the ground it is over, what it looks at and
+## its tracking; where the camera target's horizon crosses the view; the bodies
+## in view, largest first, each with where it lies in the view, its share of
+## the view and how it is lit; where the Sun is and what hides it; and the date,
+## time and speed. The view is where the camera comes to rest, at the end of a
+## move or nudge it has begun. For an assistant and a screen reader alike;
 ## [method get_view_framing] returns the same as data.
 func get_view_description() -> String:
 	const MAX_NAMED := 8
@@ -237,7 +238,7 @@ func get_view_description() -> String:
 			lines.append("%s: %s" % [tr(&"LABEL_SELECTION"), selection_manager.get_gui_name()])
 	var camera := get_viewport().get_camera_3d()
 	if camera:
-		var framing := IVFraming.measure(camera, MAX_NAMED + 1) # the Sun has its own line
+		var framing := _measure_resting_view(camera, MAX_NAMED + 1) # the Sun has its own line
 		lines.append(_describe_camera(framing, camera))
 		var horizon: Dictionary = framing.get("horizon", {})
 		if horizon:
@@ -252,12 +253,14 @@ func get_view_description() -> String:
 
 ## Returns what the camera shows as data: where each body lies in the view, how
 ## it is lit, where the camera target's horizon crosses the view, and where the
-## camera is and looks. A screen position [code]x[/code], [code]y[/code] runs
-## from -1 at the view's left and bottom edges to 1 at its right and top; a
-## zone names the third of the view's width and height a position lies in
-## ([code]"upper_right"[/code], [code]"center"[/code], [code]"bottom"[/code],
-## ...); a direction on screen is a zone other than [code]"center"[/code].
-## Angles are in degrees. A key is left out where it doesn't apply.[br][br]
+## camera is and looks. The view is where the camera comes to rest, at the end
+## of a move or nudge it has begun. A screen position [code]x[/code],
+## [code]y[/code] runs from -1 at the view's left and bottom edges to 1 at its
+## right and top; a zone names the third of the view's width and height a
+## position lies in ([code]"upper_right"[/code], [code]"center"[/code],
+## [code]"bottom"[/code], ...); a direction on screen is a zone other than
+## [code]"center"[/code]. Angles are in degrees. A key is left out where it
+## doesn't apply.[br][br]
 ##
 ## [code]camera[/code]: [code]target[/code], [code]tracking[/code],
 ## [code]up_locked[/code]; [code]distance_km[/code] from the target's center,
@@ -298,7 +301,7 @@ func get_view_framing(max_bodies := 12) -> Dictionary:
 	var camera := get_viewport().get_camera_3d()
 	if !camera:
 		return {}
-	return IVFraming.measure(camera, max_bodies)
+	return _measure_resting_view(camera, max_bodies)
 
 
 ## Whether an automation client may use [param member] now: a view applies only
@@ -309,6 +312,15 @@ func is_automation_available(member: StringName) -> bool:
 			return IVStateManager.started
 	return true
 
+
+
+# An assistant asks what the user sees in the frame it began a move, before the
+# camera has moved at all.
+func _measure_resting_view(camera: Camera3D, max_bodies: int) -> Dictionary:
+	if camera is IVCamera:
+		var ivcamera: IVCamera = camera
+		return IVFraming.measure_from(camera, ivcamera.get_resting_transform(), max_bodies)
+	return IVFraming.measure(camera, max_bodies)
 
 
 func _describe_camera(framing: Dictionary, camera: Camera3D) -> String:

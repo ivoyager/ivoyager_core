@@ -265,6 +265,40 @@ func _process(_delta: float) -> void:
 		_feed_body(body, materials, _registered_meshes[body_name])
 
 
+## Returns the fraction of the sun's disc visible from [param position], a
+## global position in the camera's planetary system, reckoned as
+## [member camera_sun_visible_fraction] is at the camera's position; 1.0 while
+## analytic shadows are off.
+func get_sun_visible_fraction(position: Vector3) -> float:
+	var star_orbiter := _camera_star_orbiter
+	if not _analytic_enabled or not star_orbiter:
+		return 1.0
+	var star := star_orbiter.star
+	if not star or star == star_orbiter:
+		return 1.0
+	var star_vector := star.global_position - position
+	var star_distance := star_vector.length()
+	if star_distance <= 0.0:
+		return 1.0
+	var sun_direction := star_vector / star_distance
+	var sun_angular_radius := star.mean_radius / star_distance
+	var fraction := _get_point_spheroid_fraction(star_orbiter, position, sun_direction,
+			sun_angular_radius)
+	for satellite_name: StringName in star_orbiter.satellites:
+		var satellite := star_orbiter.satellites[satellite_name]
+		if satellite.mean_radius < MIN_OCCLUDER_RADIUS or satellite.is_sleeping():
+			continue
+		fraction *= _get_point_spheroid_fraction(satellite, position, sun_direction,
+				sun_angular_radius)
+	var rings: IVRings = _rings_nodes.get(star_orbiter.name)
+	if rings:
+		fraction *= get_ring_transmission(
+				_ring_profile_images[star_orbiter.name], position, sun_direction,
+				sun_angular_radius, rings.global_position, rings.global_basis.y.normalized(),
+				rings.texture_inner_radius, rings.texture_outer_radius)
+	return fraction
+
+
 # Shadowed regions must keep receiving ambient (the shaders restore the exact
 # ambient deficit as emission; see _sun_occlusion.gdshaderinc), so the shadow
 # uniforms carry the scene ambient. Only AMBIENT_SOURCE_COLOR is readable as a
@@ -585,34 +619,8 @@ func _get_candidates(body: IVBody) -> Array:
 # co-located receiving surface would see.
 func _update_camera_fraction() -> void:
 	camera_sun_visible_fraction = 1.0
-	var star_orbiter := _camera_star_orbiter
-	if not _camera or not star_orbiter:
-		return
-	var star := star_orbiter.star
-	if not star or star == star_orbiter:
-		return
-	var camera_position := _camera.global_position
-	var star_vector := star.global_position - camera_position
-	var star_distance := star_vector.length()
-	if star_distance <= 0.0:
-		return
-	var sun_direction := star_vector / star_distance
-	var sun_angular_radius := star.mean_radius / star_distance
-	var fraction := _get_point_spheroid_fraction(star_orbiter, camera_position, sun_direction,
-			sun_angular_radius)
-	for satellite_name: StringName in star_orbiter.satellites:
-		var satellite := star_orbiter.satellites[satellite_name]
-		if satellite.mean_radius < MIN_OCCLUDER_RADIUS or satellite.is_sleeping():
-			continue
-		fraction *= _get_point_spheroid_fraction(satellite, camera_position, sun_direction,
-				sun_angular_radius)
-	var rings: IVRings = _rings_nodes.get(star_orbiter.name)
-	if rings:
-		fraction *= get_ring_transmission(
-				_ring_profile_images[star_orbiter.name], camera_position, sun_direction,
-				sun_angular_radius, rings.global_position, rings.global_basis.y.normalized(),
-				rings.texture_inner_radius, rings.texture_outer_radius)
-	camera_sun_visible_fraction = fraction
+	if _camera:
+		camera_sun_visible_fraction = get_sun_visible_fraction(_camera.global_position)
 
 
 # A triaxial occluder is approximated by its longest and polar semi-axes, so its shadow

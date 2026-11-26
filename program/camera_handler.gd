@@ -22,6 +22,9 @@ extends Node
 
 ## Handles input for [IVCamera] movements and click selection.[br][br]
 ##
+## [method nudge_camera] moves the camera from where it is, by an angle or a
+## share of its distance, as its keys do while held.[br][br]
+##
 ## [method move_to] and [method move_to_by_name] are low-level: their
 ## [param view_position] uses [IVCamera]'s perspective-distance system (the z
 ## component is radius-scaled, not meters — see [member IVCamera.view_position]).
@@ -41,6 +44,23 @@ enum {
 	DRAG_PITCH_YAW_ROLL_HYBRID
 }
 
+## The camera's moves, each one a key makes while held: what
+## [method nudge_camera] takes.
+enum CameraMove {
+	ORBIT_LEFT, ## Around the target, to the left: the target seems to turn right.
+	ORBIT_RIGHT, ## Around the target, to the right: the target seems to turn left.
+	ORBIT_UP, ## Around the target, over it.
+	ORBIT_DOWN, ## Around the target, under it.
+	MOVE_IN, ## Toward the target's center.
+	MOVE_OUT, ## Away from the target's center.
+	TURN_LEFT, ## Turns the view left, in place (yaw).
+	TURN_RIGHT, ## Turns the view right, in place (yaw).
+	TURN_UP, ## Turns the view up, in place (pitch).
+	TURN_DOWN, ## Turns the view down, in place (pitch).
+	ROLL_LEFT, ## Turns the view counterclockwise (roll).
+	ROLL_RIGHT, ## Turns the view clockwise (roll).
+}
+
 
 ## Convenience alias for [enum IVCamera.CameraFlags].
 const CameraFlags := IVCamera.CameraFlags
@@ -48,10 +68,26 @@ const CameraFlags := IVCamera.CameraFlags
 ## position or rotation parameter unchanged.
 const NULL_VECTOR3 := Vector3(-INF, -INF, -INF)
 
+const AUTOMATION_USER_METHODS: Array[StringName] = [
+	&"nudge_camera",
+]
 const AUTOMATION_METHODS: Array[StringName] = [
 	&"move_to",
 	&"move_to_by_name",
 	&"get_camera_view_state",
+]
+
+# Each CameraMove's key action, and the input the key adds while held: a motion
+# (IVCamera.add_motion()) through MOVE_OUT, a rotation (add_rotation()) after.
+const _MOVE_ACTIONS: Array[StringName] = [
+	&"camera_left", &"camera_right", &"camera_up", &"camera_down", &"camera_in", &"camera_out",
+	&"yaw_left", &"yaw_right", &"pitch_up", &"pitch_down", &"roll_left", &"roll_right",
+]
+const _MOVE_INPUTS: Array[Vector3] = [
+	Vector3(-1.0, 0.0, 0.0), Vector3(1.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0),
+	Vector3(0.0, -1.0, 0.0), Vector3(0.0, 0.0, -1.0), Vector3(0.0, 0.0, 1.0),
+	Vector3(0.0, 1.0, 0.0), Vector3(0.0, -1.0, 0.0), Vector3(1.0, 0.0, 0.0),
+	Vector3(-1.0, 0.0, 0.0), Vector3(0.0, 0.0, -1.0), Vector3(0.0, 0.0, 1.0),
 ]
 
 ## Tells this node where to find an [IVSelectionManager] to listen to.
@@ -186,65 +222,29 @@ func _process(delta: float) -> void:
 func _shortcut_input(event: InputEvent) -> void:
 	if not _camera:
 		return
-	if event.is_pressed():
-		if IVInputMapManager.is_action_pressed(event, &"recenter"):
-			_camera.move_to(null, CameraFlags.CAMERAFLAGS_UP_LOCKED, NULL_VECTOR3, Vector3.ZERO)
-		elif IVInputMapManager.is_action_pressed(event, &"camera_left"):
-			_move_pressed.x = -_key_move_rate
-		elif IVInputMapManager.is_action_pressed(event, &"camera_right"):
-			_move_pressed.x = _key_move_rate
-		elif IVInputMapManager.is_action_pressed(event, &"camera_up"):
-			_move_pressed.y = _key_move_rate
-		elif IVInputMapManager.is_action_pressed(event, &"camera_down"):
-			_move_pressed.y = -_key_move_rate
-		elif IVInputMapManager.is_action_pressed(event, &"camera_in"):
-			_move_pressed.z = -_key_in_out_rate
-		elif IVInputMapManager.is_action_pressed(event, &"camera_out"):
-			_move_pressed.z = _key_in_out_rate
-		elif IVInputMapManager.is_action_pressed(event, &"pitch_up"):
-			_rotate_pressed.x = _key_pitch_yaw_rate
-		elif IVInputMapManager.is_action_pressed(event, &"pitch_down"):
-			_rotate_pressed.x = -_key_pitch_yaw_rate
-		elif IVInputMapManager.is_action_pressed(event, &"yaw_left"):
-			_rotate_pressed.y = _key_pitch_yaw_rate
-		elif IVInputMapManager.is_action_pressed(event, &"yaw_right"):
-			_rotate_pressed.y = -_key_pitch_yaw_rate
-		elif IVInputMapManager.is_action_pressed(event, &"roll_left"):
-			_rotate_pressed.z = -_key_roll_rate
-		elif IVInputMapManager.is_action_pressed(event, &"roll_right"):
-			_rotate_pressed.z = _key_roll_rate
-		else:
-			return  # no input handled
+	var is_press := event.is_pressed()
+	if is_press and IVInputMapManager.is_action_pressed(event, &"recenter"):
+		_camera.move_to(null, CameraFlags.CAMERAFLAGS_UP_LOCKED, NULL_VECTOR3, Vector3.ZERO)
 		get_viewport().set_input_as_handled()
 		return
-	# key release
-	if IVInputMapManager.is_action_released(event, &"camera_left"):
-		_move_pressed.x = 0.0
-	elif IVInputMapManager.is_action_released(event, &"camera_right"):
-		_move_pressed.x = 0.0
-	elif IVInputMapManager.is_action_released(event, &"camera_up"):
-		_move_pressed.y = 0.0
-	elif IVInputMapManager.is_action_released(event, &"camera_down"):
-		_move_pressed.y = 0.0
-	elif IVInputMapManager.is_action_released(event, &"camera_in"):
-		_move_pressed.z = 0.0
-	elif IVInputMapManager.is_action_released(event, &"camera_out"):
-		_move_pressed.z = 0.0
-	elif IVInputMapManager.is_action_released(event, &"pitch_up"):
-		_rotate_pressed.x = 0.0
-	elif IVInputMapManager.is_action_released(event, &"pitch_down"):
-		_rotate_pressed.x = 0.0
-	elif IVInputMapManager.is_action_released(event, &"yaw_left"):
-		_rotate_pressed.y = 0.0
-	elif IVInputMapManager.is_action_released(event, &"yaw_right"):
-		_rotate_pressed.y = 0.0
-	elif IVInputMapManager.is_action_released(event, &"roll_left"):
-		_rotate_pressed.z = 0.0
-	elif IVInputMapManager.is_action_released(event, &"roll_right"):
-		_rotate_pressed.z = 0.0
-	else:
-		return  # no input handled
-	get_viewport().set_input_as_handled()
+	for move in _MOVE_ACTIONS.size():
+		var action := _MOVE_ACTIONS[move]
+		if is_press:
+			if !IVInputMapManager.is_action_pressed(event, action):
+				continue
+		elif !IVInputMapManager.is_action_released(event, action):
+			continue
+		var input := _MOVE_INPUTS[move]
+		var axis := input.abs().max_axis_index()
+		var rate := 0.0
+		if is_press:
+			rate = input[axis] * _get_key_rate(move)
+		if move <= CameraMove.MOVE_OUT:
+			_move_pressed[axis] = rate
+		else:
+			_rotate_pressed[axis] = rate
+		get_viewport().set_input_as_handled()
+		return
 
 
 # *****************************************************************************
@@ -303,9 +303,61 @@ func get_camera_view_state() -> Array:
 	]
 
 
+## Moves the camera from where it is by [param degrees], or for
+## [code]MOVE_IN[/code] and [code]MOVE_OUT[/code] by [param percent] of its
+## distance from the target's center, as the move's key does while held, over
+## the camera transfer time. ORBIT moves circle the target and keep it where it
+## is in the view: with up locked, [code]ORBIT_UP[/code] and
+## [code]ORBIT_DOWN[/code] change the camera's latitude, the others its
+## longitude. TURN and ROLL moves turn the view in place; a roll unlocks up, as
+## any roll of the camera does.[br][br]
+##
+## A request to move the camera ("left", "closer"), to turn the view ("look
+## up") or to turn the target ("rotate Mars to the right" is
+## [code]ORBIT_LEFT[/code]) asks for a step the user can see: about 10 degrees,
+## or 30 percent, then more or less as they say. One press of a camera key
+## barely moves it.[br][br]
+##
+## Returns how far the camera moves, in degrees or percent: less than asked
+## where a limit stops it, near a pole while up is locked or at the closest it
+## comes to the target. [method IVViewManager.get_view_description] and
+## [method IVViewManager.get_view_framing] tell where the move ends from the
+## moment it begins.
+func nudge_camera(move: CameraMove, degrees := 10.0, percent := 30.0) -> float:
+	var input := _MOVE_INPUTS[move] * deg_to_rad(degrees)
+	match move:
+		CameraMove.MOVE_IN:
+			input.z = log(maxf(1.0 - percent / 100.0, 0.001))
+		CameraMove.MOVE_OUT:
+			input.z = log(maxf(1.0 + percent / 100.0, 0.001))
+		CameraMove.ROLL_LEFT, CameraMove.ROLL_RIGHT:
+			_camera.set_up_lock(false)
+	var before := _get_limited_quantity(move)
+	var duration: float = IVSettingsManager.get_setting(&"camera_transfer_time")
+	if move <= CameraMove.MOVE_OUT:
+		_camera.add_motion(input, duration)
+	else:
+		_camera.add_rotation(input, duration)
+	var after := _get_limited_quantity(move)
+	match move:
+		CameraMove.MOVE_IN:
+			return snappedf(100.0 * (1.0 - after / before), 0.01)
+		CameraMove.MOVE_OUT:
+			return snappedf(100.0 * (after / before - 1.0), 0.01)
+		CameraMove.ORBIT_UP, CameraMove.TURN_UP:
+			if _camera.flags & CameraFlags.CAMERAFLAGS_UP_LOCKED:
+				return snappedf(rad_to_deg(after - before), 0.01)
+		CameraMove.ORBIT_DOWN, CameraMove.TURN_DOWN:
+			if _camera.flags & CameraFlags.CAMERAFLAGS_UP_LOCKED:
+				return snappedf(rad_to_deg(before - after), 0.01)
+	return degrees
+
+
 ## Whether an automation client may use [param member] now: everything here
-## needs a camera.
-func is_automation_available(_member: StringName) -> bool:
+## needs a camera, and a nudge a started simulator.
+func is_automation_available(member: StringName) -> bool:
+	if member == &"nudge_camera" and !IVStateManager.started:
+		return false
 	return _camera != null
 
 
@@ -399,6 +451,31 @@ func _on_mouse_wheel_turned(is_up: bool, factor: float) -> void:
 		turn = -turn
 	# A precise device sends many turns per frame and _process consumes one value.
 	_mwheel_turning += turn
+
+
+func _get_key_rate(move: int) -> float:
+	match move:
+		CameraMove.MOVE_IN, CameraMove.MOVE_OUT:
+			return _key_in_out_rate
+		CameraMove.ROLL_LEFT, CameraMove.ROLL_RIGHT:
+			return _key_roll_rate
+	if move < CameraMove.MOVE_IN:
+		return _key_move_rate
+	return _key_pitch_yaw_rate
+
+
+# Where the camera comes to rest, the quantity a limit can stop the move short
+# in: latitude, pitch from the target, or distance.
+func _get_limited_quantity(move: int) -> float:
+	match move:
+		CameraMove.ORBIT_UP, CameraMove.ORBIT_DOWN:
+			return _camera.get_resting_view()[0].y
+		CameraMove.TURN_UP, CameraMove.TURN_DOWN:
+			return _camera.get_resting_view()[1].x
+		CameraMove.MOVE_IN, CameraMove.MOVE_OUT:
+			var offset := _camera.get_resting_transform().origin - _camera.target.global_position
+			return offset.length()
+	return 0.0
 
 
 func _on_viewport_size_changed(viewport_size: Vector2) -> void:

@@ -10,7 +10,8 @@ orbits, rotation, time and scale, the 64-bit "truth" for astronomical scales tha
 everything here renders and never modifies. [PHOTOMETRIC_MODEL.md](PHOTOMETRIC_MODEL.md)
 covers how bright each pixel is when physical light is enabled. This document covers where
 everything is, how big it renders, what stands between it and the light, how the mouse
-identifies items on the screen, and how what the camera shows is measured. A system that has both a photometric and a spatial face
+identifies items on the screen, how what the camera shows is measured, and how the camera
+moves from where it is. A system that has both a photometric and a spatial face
 (rings, the sun, the star field) appears in both this document and the photometric one,
 split by concern and cross-referenced. A fourth document is not a sibling but a plan:
 [IVBody_REDESIGN_v0.3.md](IVBody_REDESIGN_v0.3.md) is the v0.3 rework of `IVBody`, and it
@@ -1169,7 +1170,8 @@ across the screen, each stamped pixel magnified with the rest of the image, whil
 What the camera shows, in the terms people ask for a view in — "Earth in the upper right,
 above the Moon's horizon" — is measured by `IVFraming` (`ui_components/framing.gd`).
 `IVViewManager.get_view_framing()` returns it as data, and `get_view_description()` says it
-in the user's language, for an assistant and a screen reader alike.
+in the user's language, for an assistant and a screen reader alike. Both measure the view
+where the camera comes to rest (*Moving from the current view*, below).
 
 The camera's own state cannot serve this. `IVCamera` keeps its pose as `view_position`,
 spherical coordinates in whichever of three tracking frames is selected with a radius-scaled
@@ -1220,8 +1222,9 @@ its elevation above level plus the dip.
 **The Sun** has an entry of its own, in view or not. Spheroids that hide it are reckoned with
 `IVSunOcclusionManager.get_spheroid_occlusion_fraction()`, the CPU twin of the shadow
 shader's, so a flattened planet hides the Sun where the lighting says it does. Ring
-transmission is only in that manager's `camera_sun_visible_fraction`, and whatever it
-removes beyond the spheroids is put down to the rings of the camera's star orbiter.
+transmission is only in that manager's camera-point reckoning, which
+`get_sun_visible_fraction()` makes at the position measured from, and whatever it removes
+beyond the spheroids is put down to the rings of the camera's star orbiter.
 
 **The camera**: its target, tracking and up lock; its distance, altitude and distance in
 radii; the latitude and longitude of the ground below, in the frame the GUI shows; how far
@@ -1230,6 +1233,50 @@ and north; the target's north on screen; and the Sun's elevation at the ground b
 
 Composing a camera pose from a framing in the same terms — the inverse — is in the TODO
 below.
+
+## Moving from the current view
+
+A request such as "move the camera to the left", "look up" or "rotate Mars to the right"
+asks for a change from the view the user has, by a step they can see: about 10°, then more
+or less as they say. The camera's keys are made to be held, the camera moving at their rate
+while they are down, so one press moves it a frame's worth, which is never what such a
+request wants. `IVCameraHandler.nudge_camera()` makes one key's move (`CameraMove`) by an
+angle, or by a share of the distance for the in and out keys, through the path the held key
+takes: `IVCamera.add_motion()` and `add_rotation()` given a duration, the camera transfer
+time, over which the input feeds the camera's accumulators on a smoothstep.
+
+A transfer (`IVCamera.move_to()`) would be the wrong path. It carries the position along the
+great circle between two poses and the orientation apart from it, which swings the target
+off the center of a long orbit; from latitude 20°, a half turn of longitude goes over the
+pole. Input circles the target along its parallel and holds it where it is on screen: through
+a nudge of half a turn, Earth stayed on the center pixel.
+
+**With up locked**, input is arithmetic on the camera's pose. An orbit changes its longitude
+and latitude. It used to turn the camera's position about its own up and right axes, which
+are the frame's north and east only while it looks at the target, so keys and drags slowed as
+the camera looked away: to a fifth of their rate at a horizon 77.7° from the Moon's center,
+and up and down stopped when it faced along the surface. A turn adds to the pitch, and to the
+yaw over cos(pitch), since a view pitched from the target turns about the target's north: the
+limit of the small turns about the camera's own axes, leveled each frame, that it took before,
+whose sum depended on the frame rate. So a locked move ends where it does whatever the frames,
+and a nudge's end is known when it begins. A roll unlocks up, as roll given to a move does.
+
+**Where a move ends.** An assistant asks what the user sees in the frame it moves the camera,
+before the camera has moved at all, so the view tools measure where it comes to rest.
+`IVCamera.get_resting_view()` applies the input the camera has yet to take, accumulated and
+scheduled, to the view its move is going to, and `get_resting_transform()` places that for
+`IVFraming.measure_from()`. It applies the input in 0.25° steps, since the camera takes it a
+little each frame and turns on more than one axis depend on their order. Measured at Earth
+and at a lunar horizon, the view each of the twelve moves was predicted to end at matched the
+view at rest to 0.0001 of the frame's half-width (0.1 px at 1920 × 1080), most of them
+exactly, and so did two nudges in one frame and a view change. Bodies are where they are
+now: with time running, the view at rest differs by how far they move meanwhile, and a body
+asleep until the camera nears it, such as a moon of the planet a view change heads for, is
+missing until it wakes.
+
+**Limits.** With up locked, latitude and pitch keep within 85.7° (`IVCamera.POLE_LIMITER`), and
+the camera comes no closer than 1.2 perspective radii. `nudge_camera()` returns how far it
+moves, less than asked where one of these stops it.
 
 ## Close-range detail
 
@@ -1547,13 +1594,6 @@ this is the spatial one.
   low views); GUI panels over the frame, where a Planetarium assistant's own panel sits at
   the bottom center, just where a horizon goes; a framing no tracking frame holds drifts as
   time runs; and requests that conflict need a priority order and a note of what was dropped.
-- **Relative moves by an angle.** A request such as "move the camera to the left" or "rotate
-  the body to the right" asks for a change the user can see: a step of about 10°, then more
-  or less as they say. The camera's key actions are made to be held, so one `press_action`
-  barely moves it and is never what such a request wants. A declared method that orbits,
-  turns, rolls or zooms by an angle or factor, through the path a held key takes
-  (`IVCamera.add_motion()`, `add_rotation()`), with the framing after the move in its result,
-  gives an assistant the step and the check.
 - **Stored framings.** A view that kept its framing instead of its pose would re-solve at any
   date and survive changes to the tracking frames, which a cached view does not; a mode could
   hold a framing while time runs.
