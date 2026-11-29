@@ -155,12 +155,17 @@ static var sky_energy := 0.0
 
 ## If false, [member manual_exposure_ev] replaces the metered result. Metering
 ## runs either way, so [member auto_exposure_ev] stays live and a return to
-## auto resumes without a settling delay.
+## auto resumes without a settling delay. Setting it false folds
+## [member exposure_adjustment_ev] into [member manual_exposure_ev], which leaves
+## the exposure in force unchanged.
 var auto := true:
 	set(value):
 		if auto == value:
 			return
 		auto = value
+		if !auto and exposure_adjustment_ev != 0.0:
+			manual_exposure_ev += exposure_adjustment_ev # emits
+			exposure_adjustment_ev = 0.0 # emits
 		overrides_changed.emit()
 ## The exposure applied while [member auto] is false, in EV relative to the
 ## authored sky look; ignored otherwise. A GUI taking manual control should
@@ -171,13 +176,14 @@ var manual_exposure_ev := 0.0:
 			return
 		manual_exposure_ev = value
 		overrides_changed.emit()
-## Added to whichever of [member auto_exposure_ev] or [member manual_exposure_ev]
-## is in force, within [constant ADJUSTMENT_MIN_EV] and
+## Added to [member auto_exposure_ev], within [constant ADJUSTMENT_MIN_EV] and
 ## [constant ADJUSTMENT_MAX_EV]. This is the viewer's exposure compensation
-## rather than something the camera adapts to, so it applies instantly.
+## rather than something the camera adapts to, so it applies instantly. Held at
+## 0.0 while [member auto] is false: a manual exposure is set whole, in
+## [member manual_exposure_ev].
 var exposure_adjustment_ev := 0.0:
 	set(value):
-		value = clampf(value, ADJUSTMENT_MIN_EV, ADJUSTMENT_MAX_EV)
+		value = clampf(value, ADJUSTMENT_MIN_EV, ADJUSTMENT_MAX_EV) if auto else 0.0
 		if exposure_adjustment_ev == value:
 			return
 		exposure_adjustment_ev = value
@@ -186,7 +192,9 @@ var exposure_adjustment_ev := 0.0:
 ## defaults whenever the camera begins a move ([signal IVCamera.move_started]: a
 ## selection, a view, a composition, a change of tracking or up lock), so a
 ## viewer's override lasts for the view it was made in. The camera's own drags,
-## keys and nudges don't end it. False by default.
+## keys and nudges don't end it. False by default. Where true, the user setting
+## [code]&"auto_exposure_on_move"[/code] (the Options row "Auto Exposure on Move",
+## default on) lets the user opt out.
 var reset_overrides_on_camera_move := false
 
 ## The absolute anchor: V surface brightness (mag/arcsec^2) represented by the
@@ -456,15 +464,18 @@ func get_body_exposure_ev(body: IVBody) -> float:
 ## properly ([method get_body_exposure_ev]), as for a thin crescent or a body at
 ## the edge of the view, which auto exposure lets blow out on purpose. With ""
 ## (the default) the camera meters the view itself. [param adjustment_ev] is added
-## either way, in stops from -6 to 6: + brighter, - darker. Each call sets the
-## whole exposure, so pass the body again to brighten or darken one held for it.
-## Where [member reset_overrides_on_camera_move] is set, the camera meters again,
+## either way, in stops from -6 to 6: + brighter, - darker; held for a body, it
+## is folded into the manual exposure. Each call sets the whole exposure, so pass
+## the body again to brighten or darken one held for it. Where
+## [member reset_overrides_on_camera_move] is set, the camera meters again,
 ## unadjusted, from its next move to a new view.[br][br]
 ##
 ## Returns [code]{"auto": bool, "exposure_ev": float, "adjustment_ev": float}[/code]:
-## whether the camera meters, and the exposure in force in EV relative to the
-## authored sky look ([method get_exposure_ev]).
+## whether the camera meters, the exposure in force in EV relative to the
+## authored sky look ([method get_exposure_ev]), and the adjustment on top of
+## metering (0.0 when held for a body).
 func set_exposure(expose_for := &"", adjustment_ev := 0.0) -> Dictionary:
+	adjustment_ev = clampf(adjustment_ev, ADJUSTMENT_MIN_EV, ADJUSTMENT_MAX_EV)
 	if expose_for:
 		var body: IVBody = IVBody.bodies.get(expose_for)
 		if !body:
@@ -473,11 +484,12 @@ func set_exposure(expose_for := &"", adjustment_ev := 0.0) -> Dictionary:
 		if is_nan(body_ev):
 			return {"_error": {"code": 5,
 					"message": "Exposure is fixed while physical light is off"}}
-		manual_exposure_ev = body_ev
+		exposure_adjustment_ev = 0.0
+		manual_exposure_ev = body_ev + adjustment_ev
 		auto = false
 	else:
 		auto = true
-	exposure_adjustment_ev = adjustment_ev
+		exposure_adjustment_ev = adjustment_ev
 	return {"auto": auto, "exposure_ev": snappedf(get_exposure_ev(), 0.01),
 			"adjustment_ev": exposure_adjustment_ev}
 
@@ -1349,7 +1361,7 @@ func _on_current_camera_changed(camera: Camera3D) -> void:
 
 
 func _on_camera_move_started(_to_node3d: Node3D, _is_camera_lock: bool) -> void:
-	if !reset_overrides_on_camera_move:
+	if !reset_overrides_on_camera_move or !IVSettingsManager.get_setting(&"auto_exposure_on_move"):
 		return
 	auto = true
 	exposure_adjustment_ev = 0.0

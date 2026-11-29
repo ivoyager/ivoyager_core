@@ -83,6 +83,7 @@ LABEL_ATMOSPHERE,Atmosphere,Atmosphäre
 LABEL_ATMOSPHERE_COMPOSITION_BY_VOLUME,Atmosphere Composition (by vol),Atmosphäre (nach Volumen)
 LABEL_ATMOSPHERE_QUALITY,Atmosphere Quality,Atmosphärenqualität
 LABEL_AUTOSAVE_TIME_MIN,Autosave Time (min),Autospeichern (min)
+LABEL_AUTO_EXPOSURE_ON_MOVE,Auto Exposure on Move,Auto-Belichtung bei Wechsel
 LABEL_AVERAGE_ORBITAL_SPEED,Ave Orbital Speed,Mittl. Bahngeschw.
 LABEL_AXIAL_TILT_TO_ECLIPTIC,Axial Tilt (to Ecliptic),Achsneigung (z. Ekliptik)
 LABEL_AXIAL_TILT_TO_ORBIT,Axial Tilt (to Orbit),Achsneigung (z. Bahn)

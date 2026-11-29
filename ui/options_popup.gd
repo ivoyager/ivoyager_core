@@ -76,7 +76,9 @@ const AUTOMATION_USER_METHODS: Array[StringName] = [&"get_option_enumeration"]
 ## If true (default), automatically remove cache settings that are not
 ## applicable due to [IVCoreSettings]. (Currently:
 ## [code]&"physical_light"[/code] when
-## [member IVCoreSettings.enable_physical_light] is false.)
+## [member IVCoreSettings.enable_physical_light] is false, and
+## [code]&"auto_exposure_on_move"[/code] unless
+## [member IVExposureManager.reset_overrides_on_camera_move] is set.)
 @export var autoremove_for_na_settings := true
 
 ## If true (default), automatically remove the Save/Load section if the
@@ -115,6 +117,7 @@ const AUTOMATION_USER_METHODS: Array[StringName] = [&"get_option_enumeration"]
 	],
 	LABEL_CAMERA = [
 		[&"LABEL_PHYSICAL_LIGHT", &"physical_light"],
+		[&"LABEL_AUTO_EXPOSURE_ON_MOVE", &"auto_exposure_on_move"],
 		[&"LABEL_TRANSFER_TIME", &"camera_transfer_time"],
 		[&"LABEL_MOUSE_INVERT_IN_OUT", &"camera_mouse_in_out_inverse"],
 		[&"LABEL_MOUSE_RATE_IN_OUT", &"camera_mouse_in_out_rate"],
@@ -193,6 +196,7 @@ const AUTOMATION_USER_METHODS: Array[StringName] = [&"get_option_enumeration"]
 	pause_on_load = &"HINT_PAUSE_ON_LOAD",
 	autosave_time_min = &"HINT_AUTOSAVE_TIME_MIN",
 	physical_light = &"HINT_PHYSICAL_LIGHT",
+	auto_exposure_on_move = &"HINT_AUTO_EXPOSURE_ON_MOVE",
 	camera_transfer_time = &"HINT_CAMERA_TRANSFER_TIME",
 	camera_mouse_in_out_inverse = &"HINT_CAMERA_MOUSE_IN_OUT_INVERSE",
 	camera_mouse_in_out_rate = &"HINT_CAMERA_MOUSE_IN_OUT_RATE",
@@ -380,6 +384,10 @@ func _configure_after_core_inited() -> void:
 		# The physical_light setting only acts through IVExposureManager, which exists
 		# only when the core setting enables the system.
 		_remove_option(&"physical_light")
+	if autoremove_for_na_settings:
+		var exposure_manager: IVExposureManager = IVGlobal.program.get(&"ExposureManager")
+		if !exposure_manager or !exposure_manager.reset_overrides_on_camera_move:
+			_remove_option(&"auto_exposure_on_move")
 	if IVGlobal.is_gl_compatibility:
 		# FXAA and TAA are unsupported in the Compatibility renderer (incl. web);
 		# the shadow resolution option applies only when Compatibility shadows are on

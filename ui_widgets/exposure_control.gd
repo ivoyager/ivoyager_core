@@ -25,9 +25,10 @@ extends HBoxContainer
 ##
 ## Displays the auto exposure that [IVExposureManager] meters each frame, in EV
 ## relative to the authored sky look. Unchecking "Auto" replaces the readout
-## with a SpinBox seeded from the current auto value, snapped to the nearest
-## [member ev_step]; a second SpinBox adjusts in steps of [member ev_step] on top
-## of whichever of the two is in force. It shows the manager's overrides however
+## with a SpinBox seeded from the exposure in force, snapped to the nearest
+## [member ev_step]; a second SpinBox, shown only with "Auto" checked, adjusts the
+## auto value in steps of [member ev_step], and unchecking "Auto" folds it into
+## the manual value. It shows the manager's overrides however
 ## they change: an assistant's [method IVExposureManager.set_exposure], or their
 ## return to auto as the camera moves.[br][br]
 ##
@@ -134,6 +135,7 @@ func _update_physical_active() -> void:
 func _update_auto_display() -> void:
 	_auto_label.visible = _exposure_manager.auto
 	_manual_spinbox.visible = !_exposure_manager.auto
+	_adjustment_spinbox.visible = _exposure_manager.auto
 
 
 func _on_overrides_changed() -> void:
@@ -145,11 +147,14 @@ func _on_overrides_changed() -> void:
 
 func _on_auto_toggled(toggled_on: bool) -> void:
 	if !toggled_on:
-		# Hand manual control the exposure the camera is already at, so that
-		# unchecking Auto does not itself change the view. The SpinBox's own
-		# ev_step snapping is what rounds it.
-		_manual_spinbox.set_value_no_signal(IVExposureManager.auto_exposure_ev)
-		_exposure_manager.manual_exposure_ev = _manual_spinbox.value
+		# Hand manual control the exposure the camera is already at, adjustment
+		# included, so that unchecking Auto does not itself change the view. The
+		# SpinBox's own ev_step snapping is what rounds it.
+		_manual_spinbox.set_value_no_signal(IVExposureManager.auto_exposure_ev
+				+ _exposure_manager.exposure_adjustment_ev)
+		var manual_ev := _manual_spinbox.value # each change below redraws the SpinBoxes
+		_exposure_manager.exposure_adjustment_ev = 0.0
+		_exposure_manager.manual_exposure_ev = manual_ev
 	_exposure_manager.auto = toggled_on
 	_update_auto_display()
 

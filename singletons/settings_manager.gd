@@ -133,6 +133,7 @@ var _defaults: Dictionary[StringName, Variant] = {
 
 	# camera
 	&"physical_light" : true, # row appears only if IVCoreSettings.enable_physical_light
+	&"auto_exposure_on_move" : true, # see IVExposureManager.reset_overrides_on_camera_move
 	&"camera_transfer_time" : 1.0,
 	&"camera_mouse_in_out_inverse" : false,
 	&"camera_mouse_in_out_rate" : 1.0,
