@@ -1323,6 +1323,19 @@ func get_translation_to_ancestor(ancestor: IVBody, time := NAN) -> PackedFloat64
 	return offset
 
 
+## Returns [param body]'s position relative to this body at [param time], summed
+## at orbit precision from their common ancestor: valid while either sleeps and
+## at any distance from the camera, unlike a difference of their
+## [member Node3D.global_position]s, which are 32-bit and shifted to the camera.
+func get_offset_to(body: IVBody, time := NAN) -> Vector3:
+	var ancestor := self
+	while ancestor and ancestor != body and !ancestor.is_ancestor_of(body):
+		ancestor = ancestor.parent
+	var to_body := body.get_translation_to_ancestor(ancestor, time)
+	var to_self := get_translation_to_ancestor(ancestor, time)
+	return Vector3(to_body[0] - to_self[0], to_body[1] - to_self[1], to_body[2] - to_self[2])
+
+
 # *****************************************************************************
 # Path display facade (for IVPathVisual)
 #

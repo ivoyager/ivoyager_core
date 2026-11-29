@@ -2,3 +2,4 @@
 
 *.translation
 ~*
+__pycache__/

@@ -38,6 +38,9 @@ extends Camera3D
 ## the camera is to apply a named [IVView] via
 ## [method IVViewManager.set_table_view] (the surface the GUI view buttons use);
 ## a view carries a [member view_position] captured from the running camera.
+## [method IVViewManager.set_view_framing] composes one from where bodies are to
+## fall in the view, and [method pose_to_view] converts a pose to the view that
+## holds it.
 
 
 ## Emitted at the start of a [method move_to] transition. [param to_node3d]
@@ -210,6 +213,10 @@ var _reparent_watched_bodies: Array[IVBody] = [] # IVBody ancestors, camera's bo
 # motions / rotations
 var _motion_accumulator := Vector3.ZERO
 var _rotation_accumulator := Vector3.ZERO
+var _scheduled_motion := Vector3.ZERO # all of the input spread over time, fed or not
+var _scheduled_rotation := Vector3.ZERO
+var _schedule_duration := 0.0 # 0.0 with nothing scheduled
+var _schedule_time := 0.0
 
 # move
 var _move_time: float
@@ -256,6 +263,8 @@ func _process(delta: float) -> void:
 	
 	# We process our working '_transform', then update here.
 	_reference_basis = _get_reference_basis(target, flags)
+	if _schedule_duration:
+		_feed_schedule(delta)
 	if _motion_accumulator or _rotation_accumulator:
 		_process_input(delta)
 	if is_moving:
@@ -289,14 +298,105 @@ func _process(delta: float) -> void:
 
 # public functions
 
-func add_motion(motion_amount: Vector3) -> void:
-	# Rotate around target (x, y) or move in/out (z).
+## Moves the camera around [member target] and in or out, as held keys and drags
+## do: x and y in radians (longitude and latitude while up is locked, else turns
+## about the camera's own up and right axes), z the natural log of the factor
+## its distance changes by. With [param duration], the motion is spread over
+## that many seconds, easing in and out. Either way the camera applies it over a
+## few frames; [method get_resting_view] tells where it ends.
+func add_motion(motion_amount: Vector3, duration := 0.0) -> void:
+	if duration > 0.0:
+		_schedule_input(motion_amount, Vector3.ZERO, duration)
+		return
 	_motion_accumulator += motion_amount
 
 
-func add_rotation(rotation_amount: Vector3) -> void:
-	# Rotate in-place: x, pitch; y, yaw; z, roll.
+## Turns the camera in place by [param rotation_amount], as held keys and drags
+## do, in radians: x pitch, y yaw, z roll. Roll is lost while up is locked. With
+## [param duration], the rotation is spread over that many seconds, as with
+## [method add_motion].
+func add_rotation(rotation_amount: Vector3, duration := 0.0) -> void:
+	if duration > 0.0:
+		_schedule_input(Vector3.ZERO, rotation_amount, duration)
+		return
 	_rotation_accumulator += rotation_amount
+
+
+## Returns [code][view_position, view_rotations][/code] where the camera comes to
+## rest: at the end of its move, if moving, after the motion and rotation added
+## to it so far.
+func get_resting_view() -> Array[Vector3]:
+	const STEP := PI / 720.0
+	var unfed := 1.0 - _get_schedule_progress()
+	var motion := _motion_accumulator + _scheduled_motion * unfed
+	var rotation_ := _rotation_accumulator + _scheduled_rotation * unfed
+	var is_up_locked := bool(flags & CameraFlags.CAMERAFLAGS_UP_LOCKED)
+	if is_up_locked:
+		rotation_.z = 0.0
+	var view: Array[Vector3] = [view_position, view_rotations]
+	if !motion and !rotation_:
+		return view
+	# The camera takes input a little each frame, and turns on more than one axis
+	# depend on their order.
+	var sizes := rotation_.abs().max(Vector3(absf(motion.x), absf(motion.y), 0.0))
+	var n_steps := clampi(ceili(maxf(maxf(sizes.x, sizes.y), sizes.z) / STEP), 1, 1440)
+	var reference_basis := _get_reference_basis(target, flags)
+	for i in n_steps:
+		view = _get_view_with_input(view[0], view[1], reference_basis, perspective_radius,
+				is_up_locked, motion / n_steps, rotation_ / n_steps)
+	return view
+
+
+## Returns the pose where the camera comes to rest (see
+## [method get_resting_view]), relative to [member target] as
+## [method view_to_pose] returns one.
+func get_resting_pose() -> Transform3D:
+	var view := get_resting_view()
+	return _get_view_transform(view[0], view[1], _get_reference_basis(target, flags),
+			perspective_radius)
+
+
+## Returns [code][view_position, view_rotations][/code] that put the camera at
+## [param pose], a transform relative to [param to_node3d] (the camera's own
+## transform while [param to_node3d] is its parent), in the frame that
+## [param camera_flags] track: what [method move_to] takes to pose it there. Its
+## distance is limited as [method move_to] limits it ([method get_min_distance]).
+## A pose rolled from that frame's north holds only while up is unlocked.
+func pose_to_view(to_node3d: Node3D, camera_flags: int, pose: Transform3D) -> Array[Vector3]:
+	var reference_basis := _get_reference_basis(to_node3d, camera_flags)
+	var view_position_ := _get_view_position(pose.origin, reference_basis,
+			_get_node3d_camera_radius(to_node3d))
+	var view_rotations_ := _get_view_rotations(pose.basis, pose.origin, view_position_.x,
+			reference_basis)
+	return [view_position_, view_rotations_]
+
+
+## Returns the pose, relative to [param to_node3d], at which
+## [param view_position_] and [param view_rotations_] put the camera in the frame
+## that [param camera_flags] track: the inverse of [method pose_to_view].
+func view_to_pose(to_node3d: Node3D, camera_flags: int, view_position_: Vector3,
+		view_rotations_: Vector3) -> Transform3D:
+	var reference_basis := _get_reference_basis(to_node3d, camera_flags)
+	return _get_view_transform(view_position_, view_rotations_, reference_basis,
+			_get_node3d_camera_radius(to_node3d))
+
+
+## Returns the closest the camera comes to [param to_node3d]'s center, in sim
+## units: 1.2 times its camera radius.
+func get_min_distance(to_node3d: Node3D) -> float:
+	return _convert_perspective_dist(MIN_DIST_RADII_METERS, _get_node3d_camera_radius(to_node3d))
+
+
+## Returns the tracking flag ([enum CameraFlags]) the camera takes at
+## [param distance] from its target with [param track_flag] selected, or the
+## tracking last selected if 0: that one, or ecliptic tracking where
+## [member force_ecliptic_range] rules it out.
+func get_tracking_at(distance: float, track_flag := 0) -> int:
+	if !track_flag:
+		track_flag = _selected_track_flags
+	if _is_tracking_disabled(track_flag, _get_disabled_flags_at(distance)):
+		return CameraFlags.CAMERAFLAGS_TRACK_ECLIPTIC
+	return track_flag
 
 
 ## If a GUI selection change is also needed, use [method IVCameraHandler.move_to]
@@ -701,6 +801,35 @@ func _process_input(delta: float) -> void:
 		_from_view_rotations = view_with_input[1]
 
 
+# One schedule at a time: new input joins what is left of the one running, and
+# the whole eases in and out over the new duration.
+func _schedule_input(motion: Vector3, rotation_: Vector3, duration: float) -> void:
+	var unfed := 1.0 - _get_schedule_progress()
+	_scheduled_motion = _scheduled_motion * unfed + motion
+	_scheduled_rotation = _scheduled_rotation * unfed + rotation_
+	_schedule_duration = duration
+	_schedule_time = 0.0
+
+
+func _feed_schedule(delta: float) -> void:
+	var progress := _get_schedule_progress()
+	_schedule_time += delta
+	var share := _get_schedule_progress() - progress
+	_motion_accumulator += _scheduled_motion * share
+	_rotation_accumulator += _scheduled_rotation * share
+	if _schedule_time >= _schedule_duration:
+		_scheduled_motion = Vector3.ZERO
+		_scheduled_rotation = Vector3.ZERO
+		_schedule_duration = 0.0
+
+
+# The share of scheduled input fed so far.
+func _get_schedule_progress() -> float:
+	if !_schedule_duration:
+		return 1.0
+	return smoothstep(0.0, 1.0, _schedule_time / _schedule_duration)
+
+
 func _get_input_share(accumulated: Vector3, delta: float) -> Vector3:
 	var share := accumulated * minf(action_immediacy * delta, 1.0)
 	for i in 3:
@@ -725,20 +854,15 @@ func _get_view_with_input(view_position_: Vector3, view_rotations_: Vector3,
 		var origin := view_transform.origin
 		var basis_ := view_transform.basis
 		if is_up_locked:
-			# A pole limiter prevents pole traversal. A spin dampener suppresses
-			# high longitudinal rate when near pole. There is NO change in
-			# view_rotations.
-			var spin_dampener := cos(view_position_.y)
-			move_now.x *= spin_dampener
-			var latitude := view_position_.y + move_now.y
-			if latitude > POLE_LIMITER:
-				move_now.y = POLE_LIMITER - view_position_.y
-			elif latitude < -POLE_LIMITER:
-				move_now.y = -POLE_LIMITER - view_position_.y
-			origin = origin.rotated(basis_.y, move_now.x)
-			origin = origin.rotated(basis_.x, -move_now.y)
-			origin *= exp(move_now.z) # linear scaling flips origin through target if z <= -1.0
-			view_position_ = _get_view_position(origin, reference_basis, perspective_radius_)
+			# Longitude and latitude, not turns about the camera's own axes,
+			# which slow to nothing as it looks away from the target (at a
+			# horizon). A pole limiter prevents pole traversal. There is NO
+			# change in view_rotations.
+			view_position_.x = fposmod(view_position_.x + move_now.x, TAU)
+			view_position_.y = clampf(view_position_.y + move_now.y, -POLE_LIMITER, POLE_LIMITER)
+			if move_now.z:
+				view_position_.z = _get_view_position(origin * exp(move_now.z), reference_basis,
+						perspective_radius_).z
 		else:
 			# 'Free' rotation of origin and basis around target. Allows pole
 			# traversal and camera roll. We need to back-calculate view_rotations.
@@ -752,18 +876,19 @@ func _get_view_with_input(view_position_: Vector3, view_rotations_: Vector3,
 					reference_basis)
 	
 	if rotate_now:
-		var view_basis := Basis.from_euler(view_rotations_) # TEST34: default order ok?
-		if is_up_locked: # use a pole limiter for pitch, don't roll
-			var pitch := view_rotations_.x + rotate_now.x
-			if pitch > POLE_LIMITER:
-				rotate_now.x = POLE_LIMITER - view_rotations_.x
-			elif pitch < -POLE_LIMITER:
-				rotate_now.x = -POLE_LIMITER - view_rotations_.x
-			view_basis = view_basis.rotated(view_basis.y, rotate_now.y) # yaw
-			view_basis = view_basis.rotated(view_basis.x, rotate_now.x) # pitch
-			view_rotations_ = view_basis.get_euler()
-			view_rotations_.z = 0.0 # remove small residual z rotation (precision error?)
+		if is_up_locked:
+			# Turns about the camera's own right and up axes, leveled: a turn of a
+			# view pitched from the target is about the target's north, and so
+			# 1 / cos(pitch) wider in yaw. Turned and leveled frame by frame, the
+			# result depended on the frame rate. A pole limiter prevents pole
+			# traversal, and there is no roll.
+			view_rotations_.x = clampf(view_rotations_.x + rotate_now.x, -POLE_LIMITER,
+					POLE_LIMITER)
+			view_rotations_.y = wrapf(view_rotations_.y + rotate_now.y / cos(view_rotations_.x),
+					-PI, PI)
+			view_rotations_.z = 0.0
 		else:
+			var view_basis := Basis.from_euler(view_rotations_) # TEST34: default order ok?
 			view_basis = view_basis.rotated(view_basis.y, rotate_now.y) # yaw
 			view_basis = view_basis.rotated(view_basis.x, rotate_now.x) # pitch
 			view_basis = view_basis.rotated(view_basis.z, rotate_now.z) # roll
@@ -891,7 +1016,11 @@ func _convert_perspective_dist(persp_dist: float, radius: float) -> float:
 func _get_disabled_flags(persp_dist: float, radius: float) -> int:
 	if force_ecliptic_range <= 0.0:
 		return 0
-	if _convert_perspective_dist(persp_dist, radius) <= force_ecliptic_range:
+	return _get_disabled_flags_at(_convert_perspective_dist(persp_dist, radius))
+
+
+func _get_disabled_flags_at(distance: float) -> int:
+	if force_ecliptic_range <= 0.0 or distance <= force_ecliptic_range:
 		return 0
 	return (CameraDisabledFlags.CAMERADISABLEDFLAGS_TRACK_GROUND
 			| CameraDisabledFlags.CAMERADISABLEDFLAGS_TRACK_ORBIT)

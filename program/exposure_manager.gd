@@ -98,7 +98,17 @@ extends Node
 ## Caveat, icon capture: [code]iv_exposure[/code] is a rendering-server global,
 ## so [IVBody2DCaptureManager] SubViewport captures are exposed by it too.
 ## Toggle the physical_light user setting off before capturing icons (dev tool;
-## inert outside source runs).
+## inert outside source runs).[br][br]
+##
+## A viewer overrides metering through [member auto], [member manual_exposure_ev]
+## and [member exposure_adjustment_ev], or asks for a body to be shown properly
+## with [method set_exposure]. See [i]The viewer's exposure[/i] in
+## PHOTOMETRIC_MODEL.md.
+
+## Emitted when [member auto], [member manual_exposure_ev] or
+## [member exposure_adjustment_ev] changes, whatever changed it, so a control
+## showing them stays true.
+signal overrides_changed()
 
 ## Default [member background_peak_magnitude_per_arcsec2], separated out so
 ## [method compute_sky_energy] can be called without this node.
@@ -110,6 +120,18 @@ const DEFAULT_BACKGROUND_PEAK_MAGNITUDE_PER_ARCSEC2 := 20.0
 ## is. Duplicated as the [code]iv_exposure[/code] default in ivoyager_core.cfg,
 ## which is what a project gets with this node erased; the two must agree.
 const INACTIVE_EXPOSURE := 2.0
+## The range of [member exposure_adjustment_ev], in EV.
+const ADJUSTMENT_MIN_EV := -6.0
+const ADJUSTMENT_MAX_EV := 6.0
+
+const AUTOMATION_USER_METHODS: Array[StringName] = [&"set_exposure"]
+const AUTOMATION_METHODS: Array[StringName] = [&"get_body_exposure_ev", &"get_exposure_ev"]
+const AUTOMATION_PROPERTIES: Array[StringName] = [
+	&"auto",
+	&"manual_exposure_ev",
+	&"exposure_adjustment_ev",
+	&"reset_overrides_on_camera_move",
+]
 
 ## Current relative exposure; the value written to the [code]iv_exposure[/code]
 ## shader global. [constant INACTIVE_EXPOSURE] whenever inactive. Read-only.
@@ -133,16 +155,47 @@ static var sky_energy := 0.0
 
 ## If false, [member manual_exposure_ev] replaces the metered result. Metering
 ## runs either way, so [member auto_exposure_ev] stays live and a return to
-## auto resumes without a settling delay.
-var auto := true
+## auto resumes without a settling delay. Setting it false folds
+## [member exposure_adjustment_ev] into [member manual_exposure_ev], which leaves
+## the exposure in force unchanged.
+var auto := true:
+	set(value):
+		if auto == value:
+			return
+		auto = value
+		if !auto and exposure_adjustment_ev != 0.0:
+			manual_exposure_ev += exposure_adjustment_ev # emits
+			exposure_adjustment_ev = 0.0 # emits
+		overrides_changed.emit()
 ## The exposure applied while [member auto] is false, in EV relative to the
 ## authored sky look; ignored otherwise. A GUI taking manual control should
 ## seed this from [member auto_exposure_ev] so the view does not jump.
-var manual_exposure_ev := 0.0
-## Added to whichever of [member auto_exposure_ev] or [member manual_exposure_ev]
-## is in force. This is the viewer's exposure compensation rather than something
-## the camera adapts to, so it applies instantly.
-var exposure_adjustment_ev := 0.0
+var manual_exposure_ev := 0.0:
+	set(value):
+		if manual_exposure_ev == value:
+			return
+		manual_exposure_ev = value
+		overrides_changed.emit()
+## Added to [member auto_exposure_ev], within [constant ADJUSTMENT_MIN_EV] and
+## [constant ADJUSTMENT_MAX_EV]. This is the viewer's exposure compensation
+## rather than something the camera adapts to, so it applies instantly. Held at
+## 0.0 while [member auto] is false: a manual exposure is set whole, in
+## [member manual_exposure_ev].
+var exposure_adjustment_ev := 0.0:
+	set(value):
+		value = clampf(value, ADJUSTMENT_MIN_EV, ADJUSTMENT_MAX_EV) if auto else 0.0
+		if exposure_adjustment_ev == value:
+			return
+		exposure_adjustment_ev = value
+		overrides_changed.emit()
+## If true, [member auto] and [member exposure_adjustment_ev] return to their
+## defaults whenever the camera begins a move ([signal IVCamera.move_started]: a
+## selection, a view, a composition, a change of tracking or up lock), so a
+## viewer's override lasts for the view it was made in. The camera's own drags,
+## keys and nudges don't end it. False by default. Where true, the user setting
+## [code]&"auto_exposure_on_move"[/code] (the Options row "Auto Exposure on Move",
+## default on) lets the user opt out.
+var reset_overrides_on_camera_move := false
 
 ## The absolute anchor: V surface brightness (mag/arcsec^2) represented by the
 ## background panorama's brightest texel (value 1.0). Initial value from
@@ -366,6 +419,88 @@ func _process(delta: float) -> void:
 		delta /= time_scale # adaptation rates are wall-clock
 	_update_auto_exposure(_get_metering_target(), delta)
 	_apply_exposure()
+
+
+# *****************************************************************************
+# The viewer's exposure
+
+## Returns the exposure in force, in EV relative to the authored sky look:
+## [member auto_exposure_ev] or [member manual_exposure_ev], per [member auto],
+## plus [member exposure_adjustment_ev]. [member exposure] is 2 to this power
+## from the next frame.
+func get_exposure_ev() -> float:
+	return (auto_exposure_ev if auto else manual_exposure_ev) + exposure_adjustment_ev
+
+
+## Returns the exposure, in EV relative to the authored sky look, that renders
+## [param body]'s sunlit surface at the metering key, as auto exposure renders a
+## lit body that fills the view; for a star, its disc. NAN while physical light
+## is inactive.
+func get_body_exposure_ev(body: IVBody) -> float:
+	const LOG_2 := 0.6931471805599453
+	if !physical_active or !_star or gain <= 0.0:
+		return NAN
+	var star_absolute_magnitude := _get_star_absolute_magnitude()
+	if is_nan(star_absolute_magnitude):
+		return NAN
+	var luminance := 0.0
+	if body.flags & IVBody.BodyFlags.BODYFLAGS_STAR:
+		luminance = IVPhotometry.get_star_disc_luminance(star_absolute_magnitude, body.mean_radius)
+	else:
+		var star_vector := _star.global_position - body.global_position
+		var star_distance := star_vector.length()
+		var illuminance := IVPhotometry.get_illuminance_from_apparent_magnitude(
+				IVPhotometry.get_apparent_magnitude(star_absolute_magnitude, star_distance))
+		var shadow_fraction := IVSunOcclusionManager.get_parent_shadow_fraction(body, _star,
+				star_vector, star_distance)
+		luminance = _get_lit_luminance(_get_albedo(body), illuminance, shadow_fraction)
+	if luminance <= 0.0:
+		return NAN
+	return log(metering_key / (luminance * gain)) / LOG_2
+
+
+## Sets the camera's exposure as a viewer asks for it. With [param expose_for],
+## a body's name, it holds the exposure that shows that body's sunlit surface
+## properly ([method get_body_exposure_ev]), as for a thin crescent or a body at
+## the edge of the view, which auto exposure lets blow out on purpose. With ""
+## (the default) the camera meters the view itself. [param adjustment_ev] is added
+## either way, in stops from -6 to 6: + brighter, - darker; held for a body, it
+## is folded into the manual exposure. Each call sets the whole exposure, so pass
+## the body again to brighten or darken one held for it. Where
+## [member reset_overrides_on_camera_move] is set, the camera meters again,
+## unadjusted, from its next move to a new view.[br][br]
+##
+## Returns [code]{"auto": bool, "exposure_ev": float, "adjustment_ev": float}[/code]:
+## whether the camera meters, the exposure in force in EV relative to the
+## authored sky look ([method get_exposure_ev]), and the adjustment on top of
+## metering (0.0 when held for a body).
+func set_exposure(expose_for := &"", adjustment_ev := 0.0) -> Dictionary:
+	adjustment_ev = clampf(adjustment_ev, ADJUSTMENT_MIN_EV, ADJUSTMENT_MAX_EV)
+	if expose_for:
+		var body: IVBody = IVBody.bodies.get(expose_for)
+		if !body:
+			return {"_error": {"code": 3, "message": "No body named '%s'" % expose_for}}
+		var body_ev := get_body_exposure_ev(body)
+		if is_nan(body_ev):
+			return {"_error": {"code": 5,
+					"message": "Exposure is fixed while physical light is off"}}
+		exposure_adjustment_ev = 0.0
+		manual_exposure_ev = body_ev + adjustment_ev
+		auto = false
+	else:
+		auto = true
+		exposure_adjustment_ev = adjustment_ev
+	return {"auto": auto, "exposure_ev": snappedf(get_exposure_ev(), 0.01),
+			"adjustment_ev": exposure_adjustment_ev}
+
+
+## Whether an automation client may use [param member] now: exposure is the
+## camera's only while physical light is active.
+func is_automation_available(member: StringName) -> bool:
+	match member:
+		&"set_exposure", &"get_body_exposure_ev", &"get_exposure_ev":
+			return physical_active
+	return true
 
 
 # *****************************************************************************
@@ -706,8 +841,7 @@ func _get_metering_target() -> float:
 				star_vector, star_distance)
 		# Ambient starlight is the floor of both candidates: eclipse shadow
 		# removes sunlight, not starlight, matching the shaders.
-		var lit_luminance := albedo * (illuminance * shadow_fraction
-				+ ambient_starlight_illuminance) / PI
+		var lit_luminance := _get_lit_luminance(albedo, illuminance, shadow_fraction)
 		# The lit candidate's hold weakens as the lit share of the disc falls
 		# (the nightside_*_lit_fraction ramp): lit AREA alone collapses within
 		# a few degrees of the terminator, which read as an abrupt plunge;
@@ -1142,6 +1276,10 @@ func _get_star_absolute_magnitude() -> float:
 	return NAN
 
 
+func _get_lit_luminance(albedo: float, illuminance: float, shadow_fraction: float) -> float:
+	return albedo * (illuminance * shadow_fraction + ambient_starlight_illuminance) / PI
+
+
 func _get_albedo(body: IVBody) -> float:
 	# meter_albedo first: metering wants the reflectance the camera actually sees,
 	# which is the catalog albedo only where a body's map is all there is to see.
@@ -1193,8 +1331,7 @@ func _update_auto_exposure(target: float, delta: float) -> void:
 
 
 func _apply_exposure() -> void:
-	var ev := (auto_exposure_ev if auto else manual_exposure_ev) + exposure_adjustment_ev
-	exposure = 2.0 ** ev
+	exposure = 2.0 ** get_exposure_ev()
 	RenderingServer.global_shader_parameter_set(&"iv_exposure", exposure)
 	RenderingServer.global_shader_parameter_set(&"iv_emission_luminance_scale",
 			exposure * gain)
@@ -1211,8 +1348,23 @@ func _apply_exposure() -> void:
 
 
 func _on_current_camera_changed(camera: Camera3D) -> void:
+	if is_instance_valid(_camera) and _camera is IVCamera:
+		var old_camera: IVCamera = _camera
+		if old_camera.move_started.is_connected(_on_camera_move_started):
+			old_camera.move_started.disconnect(_on_camera_move_started)
 	_camera = camera
+	if camera is IVCamera:
+		var ivcamera: IVCamera = camera
+		if !ivcamera.move_started.is_connected(_on_camera_move_started):
+			ivcamera.move_started.connect(_on_camera_move_started)
 	_snap_next = true
+
+
+func _on_camera_move_started(_to_node3d: Node3D, _is_camera_lock: bool) -> void:
+	if !reset_overrides_on_camera_move or !IVSettingsManager.get_setting(&"auto_exposure_on_move"):
+		return
+	auto = true
+	exposure_adjustment_ev = 0.0
 
 
 func _on_camera_tree_changed(_camera_node: Camera3D, _parent: Node3D, _star_orbiter: Node3D,
