@@ -62,6 +62,7 @@ class TestRunner:
         self.skip_hover = skip_hover
         self.capabilities = []
         self.described = {"objects": {}, "classes": {}, "enums": {}, "widgets": []}
+        self._class_families = {}
         self.passed = 0
         self.failed = 0
         self.skipped = 0
@@ -81,10 +82,38 @@ class TestRunner:
         return declared and member not in entry.get("unavailable", [])
 
     def instances(self, class_name):
-        return self.described["classes"].get(class_name, {}).get("instances", [])
+        """Instances of `class_name` and of its subclasses, as `describe` lists them.
+        `describe` lists each instance under its most-derived class, so a project's
+        replacement class (`IVBody.replacement_subclass`) holds the bodies."""
+        found = []
+        for family_class in self.class_family(class_name):
+            found += self.described["classes"].get(family_class, {}).get("instances", [])
+        return found
+
+    def class_family(self, class_name):
+        """`class_name` and the described classes with instances that are its
+        subclasses. The server decides: an address keyed with `class_name` reaches
+        only an instance of it or of a subclass."""
+        if class_name in self._class_families:
+            return self._class_families[class_name]
+        candidates = []
+        for other_class, entry in self.described["classes"].items():
+            instances = entry.get("instances", [])
+            if other_class != class_name and instances and entry.get("key"):
+                candidates.append((other_class, instances[0], entry["key"][0]))
+        family = [class_name]
+        if candidates:
+            responses = self.client.batch([
+                ("get", {"object": dict(instance, **{"class": class_name}), "properties": key})
+                for _, instance, key in candidates])
+            family += [other_class for (other_class, _, _), response in zip(candidates, responses)
+                       if "result" in response]
+        self._class_families[class_name] = family
+        return family
 
     def refresh(self):
         self.described = self.client.describe()
+        self._class_families = {}
 
     def assert_true(self, condition, message):
         if condition:
@@ -227,8 +256,10 @@ class TestRunner:
         if self.has_member("CameraHandler", "move_to_by_name"):
             self.client.invoke("CameraHandler", "move_to_by_name", selection_name="PLANET_EARTH",
                                is_instant_move=True)
-            self.assert_eq(self.client.get("IVCamera", "target")["target"],
-                           {"class": "IVBody", "name": "PLANET_EARTH"}, "IVCamera.target")
+            target = self.client.get("IVCamera", "target")["target"]
+            self.assert_true(target.get("name") == "PLANET_EARTH"
+                             and target.get("class") in self.class_family("IVBody"),
+                             "IVCamera.target = %s (expected IVBody PLANET_EARTH)" % target)
         else:
             self.skip("CameraHandler.move_to_by_name not declared")
 
