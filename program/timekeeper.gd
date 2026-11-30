@@ -628,7 +628,6 @@ func _on_system_tree_ready(new_game: bool) -> void:
 		if start_real_world_time:
 			_time = get_time_from_os()
 		else:
-			var start_time_date_clock := IVCoreSettings.start_time_date_clock
 			_time = get_time_at_date_clock_array(IVCoreSettings.start_time_date_clock,
 					IVCoreSettings.start_time_is_terrestrial_time)
 	_process_time(true) # signal later on ui_dirty

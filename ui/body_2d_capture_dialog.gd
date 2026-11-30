@@ -41,22 +41,22 @@ const ZOOM_STEP_OUT := 1.1
 const ZOOM_MIN := 0.3
 const ZOOM_MAX := 3.0
 
-@onready var _body_list := %ModelList as ItemList
-@onready var _status_label := %StatusLabel as Label
-@onready var _capture_all_button := %CaptureAllButton as Button
-@onready var _reset_button := %ResetButton as Button
-@onready var _only_missing_toggle := %OnlyMissingToggle as CheckButton
-@onready var _shells_label := %ShellsLabel as Label
-@onready var _shell_toggles := %ShellToggles as VBoxContainer
-@onready var _checker_rect := %CheckerRect as TextureRect
-@onready var _preview_texture_rect := %PreviewTextureRect as TextureRect
-@onready var _zoom_slider := %ZoomSlider as HSlider
-@onready var _brightness_slider := %BrightnessSlider as HSlider
-@onready var _ambient_slider := %AmbientSlider as HSlider
-@onready var _key_azimuth_slider := %KeyAzimuthSlider as HSlider
-@onready var _key_elevation_slider := %KeyElevationSlider as HSlider
-@onready var _key_light_toggle := %KeyLightToggle as CheckButton
-@onready var _fill_light_toggle := %FillLightToggle as CheckButton
+@onready var _body_list: ItemList = %ModelList
+@onready var _status_label: Label = %StatusLabel
+@onready var _capture_all_button: Button = %CaptureAllButton
+@onready var _reset_button: Button = %ResetButton
+@onready var _only_missing_toggle: CheckButton = %OnlyMissingToggle
+@onready var _shells_label: Label = %ShellsLabel
+@onready var _shell_toggles: VBoxContainer = %ShellToggles
+@onready var _checker_rect: TextureRect = %CheckerRect
+@onready var _preview_texture_rect: TextureRect = %PreviewTextureRect
+@onready var _zoom_slider: HSlider = %ZoomSlider
+@onready var _brightness_slider: HSlider = %BrightnessSlider
+@onready var _ambient_slider: HSlider = %AmbientSlider
+@onready var _key_azimuth_slider: HSlider = %KeyAzimuthSlider
+@onready var _key_elevation_slider: HSlider = %KeyElevationSlider
+@onready var _key_light_toggle: CheckButton = %KeyLightToggle
+@onready var _fill_light_toggle: CheckButton = %FillLightToggle
 
 var _asset_preloader: IVAssetPreloader
 var _capturer: IVBody2DCapturer
