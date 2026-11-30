@@ -385,6 +385,9 @@ func _ready() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_on_window_close_requested()
+		return
 	if what == NOTIFICATION_PAUSED:
 		if paused_tree:
 			return
@@ -626,7 +629,8 @@ func exit(force_exit := false, following_server := false) -> void:
 
 ## Quit the application. Set [param force_quit] = true to force quit without
 ## confirmation. Does nothing before [member prestart] or [member ready_system],
-## or if [member IVCoreSettings.disable_quit].
+## or if [member IVCoreSettings.disable_quit]. Closing the window calls it if
+## [member IVCoreSettings.route_window_close_to_quit].
 func quit(force_quit := false) -> void:
 	if !(prestart or ready_system) or IVCoreSettings.disable_quit:
 		return
@@ -683,10 +687,22 @@ func is_automation_available(member: StringName) -> bool:
 
 func _on_core_initializer_finished() -> void:
 	IVCoreSettings.assert_valid_settings()
+	if IVCoreSettings.route_window_close_to_quit:
+		_tree.auto_accept_quit = false
 	initialized_core = true
 	prestart = true
 	state_changed.emit()
 	core_initialized.emit()
+
+
+func _on_window_close_requested() -> void:
+	if _tree.auto_accept_quit or quitting:
+		return
+	if (prestart or ready_system) and !IVCoreSettings.disable_quit:
+		quit()
+		return
+	# quit() would do nothing here, and the user still expects the window to close.
+	_tree.quit()
 
 
 func _on_aux_asset_preloader_finished() -> void:
