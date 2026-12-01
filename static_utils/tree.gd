@@ -23,17 +23,26 @@ extends Object
 ## Tree static utility methods.
 
 
-## Frees all "procedural" Nodes at or below [param node]. Note: The
-## I, Voyager - Save plugin has a better deconstructor method
-## [code]free_procedural_objects_recursive()[/code] if that is enabled.
-## This one can't properly handle circular references to procedural
-## RefCounted instances.
+## Returns the persist mode the I, Voyager - Save plugin reads from
+## [param object]: its constant [code]PERSIST_MODE_OVERRIDE[/code] if present,
+## otherwise its [code]PERSIST_MODE[/code], otherwise
+## [constant IVGlobal.NO_PERSIST]. Safe to use if the plugin is not present.
+static func get_persist_mode(object: Object) -> IVGlobal.PersistMode:
+	var persist_mode: Variant = object.get(&"PERSIST_MODE_OVERRIDE")
+	if persist_mode == null:
+		persist_mode = object.get(&"PERSIST_MODE")
+	return type_convert(persist_mode, TYPE_INT) # null -> NO_PERSIST
+
+
+## Frees all "procedural" Nodes at or below [param node], reading persist
+## modes as the I, Voyager - Save plugin does (see [method get_persist_mode]).
+## This can't break circular references to procedural RefCounted instances.
 static func free_procedural_nodes_recursive(node: Node) -> void:
-	if node.get(&"PERSIST_MODE") == IVGlobal.PERSIST_PROCEDURAL:
+	if get_persist_mode(node) == IVGlobal.PERSIST_PROCEDURAL:
 		node.queue_free() # children will also be freed!
 		return
 	for child in node.get_children():
-		if child.get(&"PERSIST_MODE"): # procedural or properties only
+		if get_persist_mode(child) != IVGlobal.NO_PERSIST: # procedural or properties only
 			free_procedural_nodes_recursive(child)
 
 

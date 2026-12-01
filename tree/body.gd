@@ -870,8 +870,7 @@ func set_component(key: StringName, value: RefCounted) -> void:
 	if value == null:
 		components.erase(key)
 		return
-	assert(&"PERSIST_MODE" in value)
-	assert(value[&"PERSIST_MODE"] == IVGlobal.PERSIST_PROCEDURAL)
+	assert(IVTree.get_persist_mode(value) == IVGlobal.PERSIST_PROCEDURAL)
 	components[key] = value
 
 
