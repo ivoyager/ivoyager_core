@@ -344,9 +344,10 @@ func _add_body_node_shaders(shader_names: Array[StringName]) -> void:
 
 
 func _add_small_bodies_shaders(shader_names: Array[StringName]) -> void:
-	# IVSBGFinisher adds an orbits and a positions visual per group IVTableSystemBuilder
-	# builds, which is every small_bodies_groups row not flagged 'skip'. The positions
-	# visual takes a different shader for a Lagrange-point group.
+	# IVSBGFinisher adds an orbits and a positions visual, unless it is set to leave one out,
+	# per group IVTableSystemBuilder builds, which is every small_bodies_groups row not
+	# flagged 'skip'. The positions visual takes a different shader for a Lagrange-point
+	# group.
 	var has_group := false
 	var has_point_group := false
 	var has_lagrange_group := false
@@ -361,9 +362,15 @@ func _add_small_bodies_shaders(shader_names: Array[StringName]) -> void:
 			has_lagrange_group = true
 	if !has_group:
 		return
-	_add_shader_name(shader_names, &"farwarp_vertex_shader", false)
-	if IVGlobal.program.has(&"FragmentIdentifier"): # absent under Compatibility
-		_add_shader_name(shader_names, &"instance_id_shader", false)
+	var sbg_finisher: IVSBGFinisher = IVGlobal.program.get(&"SBGFinisher")
+	if !sbg_finisher:
+		return
+	if !sbg_finisher.disable_sbg_orbits_visual:
+		_add_shader_name(shader_names, &"farwarp_vertex_shader", false)
+		if IVGlobal.program.has(&"FragmentIdentifier"): # absent under Compatibility
+			_add_shader_name(shader_names, &"instance_id_shader", false)
+	if sbg_finisher.disable_sbg_positions_visual:
+		return
 	if has_point_group:
 		_add_shader_name(shader_names, &"orbiting_positions_id_shader", false)
 	if has_lagrange_group:

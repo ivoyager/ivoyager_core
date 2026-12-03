@@ -28,6 +28,7 @@ Under development using Godot 4.7.2.
 * [API breaking] Headless mode: new `IVCoreSettings.headless_mode`, true by default under `--headless` or the dummy renderer, builds none of the 3D visuals, loads no asset files and leaves out the program objects that serve only them, keeping the GUI, camera and selection, and runs at new `headless_fps` (see *Culling, visibility and lifecycle* in [VISUAL_MODEL.md](VISUAL_MODEL.md)). A headless run that needs its visuals sets it false.
 * `IVTimekeeper.time_limiter` lets a project hold the clock each frame at the latest time its own work allows, so the simulator runs slower rather than ahead of server threads that fall behind. New `IVCoreSettings.allow_maximum_speed` adds a Maximum speed after the project's own in debug builds, paced by the limiter alone (`IVSpeedManager.is_maximum_speed()`, text key `TXT_MAXIMUM_SPEED`).
 * German translation: a `de` column in Core's text CSVs, which IVLanguageManager offers as "Deutsch (de)", and German Wikipedia page titles (`de.wikipedia`) in Core's tables, which IVWikiManager uses when a project loads that field.
+* `IVSBGFinisher.disable_sbg_orbits_visual` and `disable_sbg_positions_visual` leave out Core's visuals for a project that draws its small-body groups itself; such visuals may follow members that `IVSmallBodiesGroup.append_data()` adds after the group enters the tree (`group_appended`).
 * `IVTree.get_persist_mode()` reads an object's persist mode as the Save plugin does, including the plugin's new `PERSIST_MODE_OVERRIDE`, and `IVTree.free_procedural_nodes_recursive()` now uses it.
 
 ### Changed
@@ -61,6 +62,7 @@ Under development using Godot 4.7.2.
 * Composition data: Venus's sulfur dioxide was misspelled, a stray comma split Mars's semiheavy water (HDO) into two species, and Mars's xenon was rounded to 0.1 ppm from NASA's 0.08.
 * `TXT_PWA_UPDATE_AVAILABLE` told the user to press 'Continue', a button the web update prompt doesn't have.
 * An editor start printed a burst of `Unrecognized UID` and `Failed to create an autoload` errors: the editor plugin re-added its autoloads while the editor's first file scan had emptied the UID database. It now waits for the scan to end.
+* IVSBGFinisher constructed `replacement_sbg_orbits_visual_class` and `replacement_sbg_positions_visual_class` without the group they draw.
 * IVSpeedManager: a speed set without easing while an ease was underway was replaced by the ease's target when the ease finished.
 * With up locked, the camera keys and drags that circle the target slowed as the camera looked away from it, to a fifth of their rate at a horizon seen from low over the Moon, and up and down stopped when it faced along the surface. They now change its longitude and latitude at their rate wherever it looks.
 
