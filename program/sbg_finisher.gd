@@ -24,10 +24,10 @@ extends RefCounted
 ## and positions visuals.
 ##
 ## Graphic nodes added here are not referenced anywhere else so can be fully
-## replaced by modifying script members here. Replacement classes must have
-## compatable _init() signatures. (Or, to change that, extend this class in
-## [member IVCoreInitializer.program_refcounteds] and override its generator
-## methods.)[br][br]
+## replaced or left out by modifying script members here. Replacement classes
+## must have compatable _init() signatures, taking the group. (Or, to change
+## that, extend this class in [member IVCoreInitializer.program_refcounteds] and
+## override its generator methods.)[br][br]
 ##
 ## All work here is the same whether this is a new game built from data tables
 ## or a loaded game built from file. In [member IVCoreSettings.headless_mode] it adds
@@ -43,6 +43,10 @@ var disable_threads := false
 var replacement_sbg_orbits_visual_class: Script
 ## replace with any Node3D.
 var replacement_sbg_positions_visual_class: Script
+## Adds no orbits visual, for a project that draws its groups' orbits itself.
+var disable_sbg_orbits_visual := false
+## Adds no positions visual, for a project that draws its groups' members itself.
+var disable_sbg_positions_visual := false
 
 
 var _use_threads: bool
@@ -68,8 +72,10 @@ func _on_node_added(node: Node) -> void:
 	# Count doesn't matter here, but might if we implement thread as for IVBody...
 	_state_auxiliary.change_tree_building_count(1)
 	if !IVCoreSettings.headless_mode:
-		_add_sbg_orbits(sbg)
-		_add_sbg_positions(sbg)
+		if !disable_sbg_orbits_visual:
+			_add_sbg_orbits(sbg)
+		if !disable_sbg_positions_visual:
+			_add_sbg_positions(sbg)
 	_state_auxiliary.change_tree_building_count(-1)
 
 
@@ -77,7 +83,7 @@ func _add_sbg_orbits(sbg: IVSmallBodiesGroup) -> void:
 	var sbg_orbits_visual: Node3D
 	if replacement_sbg_orbits_visual_class:
 		@warning_ignore("unsafe_method_access")
-		sbg_orbits_visual = replacement_sbg_orbits_visual_class.new()
+		sbg_orbits_visual = replacement_sbg_orbits_visual_class.new(sbg)
 	else:
 		sbg_orbits_visual = IVSBGOrbitsVisual.new(sbg)
 	var parent: Node3D = sbg.get_parent()
@@ -88,7 +94,7 @@ func _add_sbg_positions(sbg: IVSmallBodiesGroup) -> void:
 	var sbg_positions_visual: Node3D
 	if replacement_sbg_positions_visual_class:
 		@warning_ignore("unsafe_method_access")
-		sbg_positions_visual = replacement_sbg_positions_visual_class.new()
+		sbg_positions_visual = replacement_sbg_positions_visual_class.new(sbg)
 	else:
 		sbg_positions_visual = IVSBGPositionsVisual.new(sbg)
 	var parent: Node3D = sbg.get_parent()

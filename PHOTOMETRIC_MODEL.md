@@ -184,6 +184,11 @@ response to what is actually in view:
   still blowing out 5.5 % of the frame, 85 % of its own peak. Taking the foot from the disc
   and grading by lit height fixes both — the release now spans 25° of rotation instead of 9°,
   and the onset arrives with the terminator at the frame edge.
+- A project adds candidates for content of its own through
+  `add_metering_provider()`: each a luminance, the share of the frame it covers and a view
+  factor for how far inside the frame it sits, as a body's disc has. Each meters as a body's lit
+  surface does, so a small one, or one at the frame's edge, blows out as a body does (*A
+  project's own lighting*).
 - The winning (lowest) candidate becomes the target; exposure glides toward it at
   `adapt_darken_ev_per_second` / `adapt_brighten_ev_per_second`, or snaps when the jump
   exceeds `snap_ev_threshold` (camera teleports).
@@ -195,8 +200,8 @@ stars then arrive.
 
 Unshaded HUD content (orbit lines, labels, small-body points) reads none of this and is
 identical at every exposure. Nor does anything outside the candidate set above meter at all:
-the set is bodies and the two asserted shell ceilings, so a project's own local scene is
-invisible to the meter however much of the frame it fills (*A project's own lighting*).
+a project's own content is invisible to the meter, however much of the frame it fills, until
+the project provides candidates for it (*A project's own lighting*).
 
 What metering decides is also what need not be drawn at all: see *Skipping what the camera
 has metered away*.
@@ -264,12 +269,22 @@ then speak the same units, and every join already exists:
 - *Custom shaders.* `_display.gdshaderinc`, without exception. A project shader that does colour
   arithmetic on a sampled value and writes the result raw is correct under Forward+ and wrong
   under Compatibility by the whole transfer curve (*Renderer parity*).
-
-The gap is **metering.** Candidates are bodies and shell ceilings, so a project's scene
-contributes none and a lit interior filling the frame meters at the dark-adapted rest and blows
-out. Two existing outs: hold the metered value (`auto = false`, `manual_exposure_ev`) or offset
-it (`exposure_adjustment_ev`). One designed extension — a local-scene ceiling candidate on the
-`exposure_ceiling` pattern — is TODO.
+- *Metering.* Core's candidates are bodies and shell ceilings, so a project's content
+  contributes none until it says what it shows: `add_metering_provider()` takes a Callable that
+  `IVExposureManager` calls once a frame with the camera and viewport size, which returns
+  candidate surfaces as `(luminance, screen fraction, view factor)` triples. The provider
+  derives the luminance from its own content, and the view factor, 0 to 1, as a body's disc
+  gets one from how far inside the frame it sits (`meter_edge_fraction`); Core meters each
+  triple as a body's lit surface, the view factor times the weight on the body ramp, so the
+  project's content holds the exposure exactly as a body would, blowing out where it is small
+  or at the frame's edge. A surface sampled as the ring and limb candidates are passes its
+  in-frame share as the fraction and a view factor of 1. A lit interior filling the frame is one
+  triple, and `get_candidate_exposure_ev()` says what one meters the camera to. What a project's own room *should* cost the rest of the frame may instead be a taste
+  question, as a shell's `exposure_ceiling` is; a ceiling asserted that way is the luminance
+  `metering_key / (exposure × gain)`. The call runs inside metering on the main thread, so a
+  provider whose candidates are expensive computes them elsewhere and returns the latest.
+  Without one, the outs are to hold the metered value (`auto = false`, `manual_exposure_ev`) or
+  offset it (`exposure_adjustment_ev`).
 
 **3. Godot's own physical light and auto exposure: one exposure authority, and it cannot be
 both.** *Overview* gives three reasons we do not use `CameraAttributesPhysical`, and none of
@@ -2560,16 +2575,6 @@ lever a capped pass cannot offer is one the shader does not need.
   than five, and a first visit would draw the bins peaking between about 0.6 and 1 code, which
   it omits now — so a first visit costs more frame time and draws the faint stars the eye
   would expect. Whether that trade is wanted is open.
-- **A project's local scene does not meter** (*A project's own lighting*, tier 2). The
-  candidate set is bodies plus the two asserted shell ceilings, so a lit interior filling the
-  frame leaves the camera at its dark-adapted rest and blows out; a project's only recourse
-  today is to take exposure manually (`auto = false`) or offset it
-  (`exposure_adjustment_ev`). The shape of the fix is already in the model: a ceiling
-  candidate the scene asserts, weighted by its screen area on a ramp of its own, exactly as
-  `exposure_ceiling` works for a shell — what a project's own room *should* cost the rest of
-  the frame is a taste question, not a photometric one, which is the same reason that cell is
-  asserted rather than derived. Wants an owner for the assertion (the frame anchor is the
-  obvious place) and a decision on whether a project may register more than one.
 - **Earthshine / planetshine.** There is no light in the renderer from a planet onto
   its satellites or spacecraft — Godot has no runtime global illumination, and emission
   maps illuminate nothing but themselves. A craft's planet-facing side in orbital night

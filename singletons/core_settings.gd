@@ -109,6 +109,12 @@ var disable_pause := false
 var disable_exit := false
 ## See [IVStateManager].
 var disable_quit := false
+## If true, closing the window quits through [method IVStateManager.quit], with its
+## confirmation and thread stop, and the window stays open while that confirmation is
+## open. If false (default), Godot quits at once, without either. Where quit is
+## unavailable, either before [member IVStateManager.prestart], while a system builds
+## or exits, or with [member disable_quit], the window still closes at once.
+var route_window_close_to_quit := false
 ## Sizes available for setting "gui_size". See also [member gui_size_multipliers].
 var gui_size_settings: Dictionary[StringName, int] = {
 	GUI_SMALL = 0,

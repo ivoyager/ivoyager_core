@@ -44,7 +44,8 @@ extends Node
 ## its own surface luminance weighted by its own share of screen area, so
 ## adaptation responds to how much lit surface is in the view - not to phase
 ## geometry, and not to the star, whose disc clips white at any scene exposure
-## and so meters only when it grows into the subject.[br][br]
+## and so meters only when it grows into the subject. A project meters content
+## of its own through [method add_metering_provider].[br][br]
 ##
 ## Metering and adaptation produce [member auto_exposure_ev]; what is applied
 ## is 2^([member auto_exposure_ev] or [member manual_exposure_ev], per
@@ -387,6 +388,7 @@ var _limb_ceilings: Dictionary[StringName, float] = {} # body name -> limb_expos
 # Bodies with a candidate reaching outside their own disc; see _get_metering_target().
 var _wide_candidate_bodies: Dictionary[StringName, bool] = {}
 var _shell_meter_data_built := false
+var _metering_providers: Array[Callable] = []
 
 
 func _ready() -> void:
@@ -501,6 +503,46 @@ func is_automation_available(member: StringName) -> bool:
 		&"set_exposure", &"get_body_exposure_ev", &"get_exposure_ev":
 			return physical_active
 	return true
+
+
+## Adds a metering input for content of a project's own, which the candidates here (bodies,
+## their rings, shell ceilings) cannot see: a swarm, a local scene. [param provider] takes the
+## camera this node meters and its viewport size, and returns a [PackedFloat64Array] of
+## triples, each a candidate surface: its luminance, in internal units; the share of the
+## frame's area it covers; and its view factor, from 0.0 to 1.0, how far inside the frame it
+## sits, as a body's disc has one ([member meter_edge_fraction]). This node meters each triple
+## as it does a body's lit surface, the view factor times the weight on the
+## [member meter_fraction_start] - [member meter_fraction_full] ramp, the lowest exposure of all
+## candidates winning: so a small surface, or one at the frame's edge, blows out as a body does.
+## A surface sampled as the ring and limb candidates are passes its in-frame share as the
+## fraction and 1.0. A ceiling asserted rather than metered is the luminance
+## [code]metering_key / (exposure * gain)[/code].[br][br]
+##
+## Called on the main thread once a frame while physical light is active, inside metering:
+## keep it cheap, and do expensive work elsewhere. See [i]A project's own lighting[/i] in
+## PHOTOMETRIC_MODEL.md.
+func add_metering_provider(provider: Callable) -> void:
+	if !_metering_providers.has(provider):
+		_metering_providers.append(provider)
+
+
+## Removes a provider [method add_metering_provider] added.
+func remove_metering_provider(provider: Callable) -> void:
+	_metering_providers.erase(provider)
+
+
+## Returns the exposure, in EV relative to the authored sky look, that one candidate surface
+## alone meters the camera to, given as [method add_metering_provider] takes it: the
+## dark-adapted rest, [member exposure_max_ev], where it is too dim, too small or too far out
+## of the frame to pull exposure down. NAN while physical light is inactive.
+func get_candidate_exposure_ev(luminance: float, screen_fraction: float, view_factor := 1.0
+		) -> float:
+	const LOG_2 := 0.6931471805599453
+	if !physical_active or gain <= 0.0:
+		return NAN
+	var rest_exposure := 2.0 ** exposure_max_ev
+	return log(_get_surface_exposure(luminance, screen_fraction, view_factor, log(rest_exposure),
+			rest_exposure)) / LOG_2
 
 
 # *****************************************************************************
@@ -875,6 +917,13 @@ func _get_metering_target() -> float:
 					_limb_geometry[body_name], _limb_ceilings[body_name], camera_vector,
 					camera_distance, star_vector, star_distance, fraction_per_theta_sq,
 					view_size, log_rest, rest_exposure))
+	for provider in _metering_providers:
+		if !provider.is_valid():
+			continue
+		var surfaces: PackedFloat64Array = provider.call(_camera, view_size)
+		for index in range(0, surfaces.size() - 2, 3):
+			min_exposure = minf(min_exposure, _get_surface_exposure(surfaces[index],
+					surfaces[index + 1], surfaces[index + 2], log_rest, rest_exposure))
 	return min_exposure
 
 
@@ -899,6 +948,17 @@ func _get_candidate_exposure(luminance: float, weight: float, log_rest: float,
 		rest_exposure: float) -> float:
 	return _blend_candidate_exposure(metering_key / (luminance * gain), weight, log_rest,
 			rest_exposure)
+
+
+## A project's candidate surface (see [method add_metering_provider]); rest_exposure when it
+## doesn't meter.
+func _get_surface_exposure(luminance: float, screen_fraction: float, view_factor: float,
+		log_rest: float, rest_exposure: float) -> float:
+	var weight := view_factor * _get_ramp_weight(screen_fraction, meter_fraction_start,
+			meter_fraction_full)
+	if weight <= 0.0 or luminance <= 0.0:
+		return rest_exposure
+	return _get_candidate_exposure(luminance, weight, log_rest, rest_exposure)
 
 
 ## The blend itself, for a candidate whose fully-metered exposure is asserted rather than

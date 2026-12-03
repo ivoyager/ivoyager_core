@@ -36,6 +36,8 @@ extends Node
 ## LONGITUDE. Mean anomaly therefore advances at 'n' - 'g'; see [method
 ## get_mean_anomaly_rate].
 
+## Emitted when [method append_data] adds members, before or after this node
+## enters the tree.
 signal group_appended(previous_size: int, new_size: int)
 
 
@@ -141,7 +143,10 @@ func _exit_tree() -> void:
 
 
 
-## Append all data before adding this node to the tree.
+## Appends members. [IVSBGFinisher]'s visuals are built from the members present
+## when this node enters the tree, so append all data before then unless the
+## group is drawn by visuals that follow [signal group_appended] (disable or
+## replace the finisher's). Appended members persist like the rest.
 func append_data(names_append: PackedStringArray, e_i_lan_aop_append: PackedFloat32Array,
 		a_m0_n_append: PackedFloat32Array, s_g_mag_append: PackedFloat32Array,
 		da_d_f_th0_append := NULL_PF32ARRAY, suppress_max_apoapsis_update := false) -> void:
