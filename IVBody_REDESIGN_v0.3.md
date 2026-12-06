@@ -16,7 +16,7 @@ sections after it cite them rather than restate them.
   `IVCamera`, string-path data display) keep working; their entry points are contracts (§11).
 - Associated classes keep their identity and are edited to the new API. `IVBodyVisual` is
   explicitly in scope for redesign; `IVOrbit`/`IVTrajectory` gain a base class but keep their
-  content.
+  content, and both are data: cheap containers that hold no body, with threadsafe APIs (§6.5).
 - `IVBody` carries no HUD state and no HUD policy — the same separation it already keeps from
   GUI widgets. *Knowing* what HUDs and GUI need is expected and is how the signals and the
   facade get designed; *changing when they change* is what must not happen. Body-side names
@@ -72,6 +72,7 @@ Invariants that carry over unchanged:
 | **Rocket on launch pad** | `IVSurfaceAnchor` | grounded | mesh | packed model | no |
 | **Rover (Curiosity)** | `IVSurfaceAnchor` (optionally moving) | grounded | mesh | packed model | no |
 | **Space elevator** | `IVSurfaceAnchor` | grounded | tall mesh | packed model | no |
+| **Craft docked at a station** | `IVFixedPositioner` (parent: the station) | follows the station's | mesh or none | packed model | no |
 | **Gravity-ignoring object** | `IVFixedPositioner` or project subclass | any | any | any | no |
 | **Project scene anchor** | `IVSurfaceAnchor` / `IVOrbit` / `IVTrajectory` / `IVFixedPositioner` | grounded or any | **null** | the project's own scene (§2.5) | no |
 
@@ -82,6 +83,8 @@ Notes:
 - A launch becomes a *component swap*: at ignition, replace `IVSurfaceAnchor` with an
   `IVOrbit`/`IVTrajectory` and the grounded rotator with a pointing rotator. No class change,
   no reparent gymnastics beyond what trajectory handoff already does.
+- A **craft passes through several rows** in its life — on a pad, in flight, docked at a
+  station, landed — each change a handoff at a time its plan fixes ahead (§6.3, Q14).
 - A **project scene anchor** is what a game hangs its own local scene from, and under §2.4 it is
   also the node the render frame is built around. It is an ordinary body with nothing in the
   geometry slot; what would be its visual is the project's scene. §2.5 is the whole of it.
@@ -128,11 +131,11 @@ and of nothing else:
   frame's input.
 
 The corollary for this redesign is a typing rule for §4's composition. `positioner`, `rotator`,
-`geometry` and `attributes` are physical: 64-bit, authored, queryable at any time, persisted.
-`body_visual` and `display_nodes` are visual: derived, unpersisted, disposable. Nothing in the
-first group may be computed from anything in the second — which is the real content of the
-ground rule that a body answers its own surface geometry without reaching into its visual
-(§8.1), and of the rule that HUD policy is not body state (§9).
+`geometry` and `attributes` are physical: 64-bit, authored, queryable at any time and from any
+thread (§6.6), persisted. `body_visual` and `display_nodes` are visual: derived, unpersisted,
+disposable. Nothing in the first group may be computed from anything in the second — which is
+the real content of the ground rule that a body answers its own surface geometry without
+reaching into its visual (§8.1), and of the rule that HUD policy is not body state (§9).
 
 ### 2.2 The precedent: `IVOrbit`'s 64/32 API (v0.2)
 
@@ -571,8 +574,8 @@ separates them and §2.3 is why the body's own transform now sits on the visual 
   orbits (`IVRealPlanetOrbit extends IVOrbit`, `IVOrbit.replacement_subclass`).
 - Cross-component needs (a locked rotator needs the orbit; a surface anchor needs the parent
   body's rotator and geometry) are met by components holding object references — the precedent
-  is `IVTrajectory`, which already holds `IVBody` refs and cleans them up on
-  `about_to_free_procedural_nodes`.
+  is v0.2's `IVTrajectory`, which holds `IVBody` refs and cleans them up on
+  `about_to_free_procedural_nodes` (v0.3's holds none, §6.5).
 - A uniform component lifecycle handles wiring and teardown:
 
 ```gdscript
@@ -735,7 +738,8 @@ transforms at all. §2.3 is why. Two notes on the sketch:
 ### 5.4 Registry, indexing, ordering
 
 - `bodies` / `top_bodies` statics stay: they are the system-wide lookup used by builders,
-  managers, GUI, tools, and the assistant (Appendices). Main-thread-only rule stays.
+  managers, GUI, tools, and the assistant (Appendices). Main-thread-only rule stays; a worker
+  thread reads the physical registry instead (§6.6).
 - `_index()` / `_clear_indexing()` / `index_satellite()` / `parent`-`star`-`star_orbiter`
   resolution stay as-is (cheap, correct, widely consumed).
 - Satellite ordering generalizes: the sort key changes from `get_orbit_semi_parameter()` to
@@ -817,10 +821,10 @@ rather than a one-frame lag. A subclass that can only answer "now" breaks all fo
   Keeps `replacement_subclass` and `IVRealPlanetOrbit`.
 - **`IVTrajectory extends IVPositioner`** — the composite: maps time → active `IVOrbit`
   segment and forwards all state queries (absorbing v0.2 body's `_clamp_trajectory_time` /
-  `_get_orbit_at_time`). Continues to hold segment-parent `IVBody` refs and its LCA/path
-  machinery. Exposes the active orbit for `IVBody.get_orbit()`. The patched-conic model it
-  implements — what a segment is, why the joins close in doubles, the handoff rule — is
-  [PHYSICAL_MODEL.md](PHYSICAL_MODEL.md) *Trajectories: patched conics*.
+  `_get_orbit_at_time`). Names its segments' primaries and holds no body, so it is data that
+  any thread can build and read (§6.5). Exposes the active orbit for `IVBody.get_orbit()`. The
+  patched-conic model it implements — what a segment is, why the joins close in doubles, the
+  handoff rule — is [PHYSICAL_MODEL.md](PHYSICAL_MODEL.md) *Trajectories: patched conics*.
 - **`IVSurfaceAnchor`** — fixed (or slowly moving) attachment to the parent body's surface:
   `latitude`, `longitude`, `altitude` (+ optional motion model later, for a driving rover).
   `get_translation(time)` = parent rotator basis(time) × parent geometry surface point,
@@ -853,6 +857,12 @@ var is_intrinsic: bool
 - `IVTrajectory.end_remove` becomes a transition with `replacement = final IVOrbit`.
 - A scripted launch is the same mechanism driven by project code:
   `body.set_positioner_and_parent(ascent_trajectory, planet)`.
+- **A craft's life is a run of handoffs known ahead.** It stands on a pad (`IVSurfaceAnchor`),
+  flies a trajectory, holds docked at a station (`IVFixedPositioner` under the station), flies
+  again and lands, each handoff at a time its plan fixes before it starts. A body must answer
+  any time (§6.1), across a handoff still ahead as well, which a swap applied only as time
+  reaches it cannot. A trajectory whose segments may be any positioner, each about its parent
+  over its interval, would hold a craft's whole plan as one positioner (Q14).
 
 ### 6.4 What the body-side orbit API reduces to
 
@@ -863,11 +873,74 @@ var is_intrinsic: bool
   into `IVPathVisual` — meshes are display resources and don't belong below the visual layer).
   `IVPathVisual` talks to `body.positioner`, typed; the body stays out of it (§9.5).
 - The facade must answer for a positioner no body has attached, because a path visual can be
-  built from one alone (§9.6). `IVTrajectory` already resolves its frames from its segment
-  primaries and LCA; a detached `IVOrbit` resolves its frame from `parent_name`. One facade
-  question is about a follower rather than the path: `is_showing_orbit` asks whether the
-  segment active now is a marked parking or capture orbit, which is the swap a craft makes on
-  entering one, and a visual with no body never asks it.
+  built from one alone (§9.6). `IVTrajectory` resolves its frames from its segments' primaries
+  by name, as a detached `IVOrbit` resolves its frame from `parent_name`, both through the
+  physical registry (§6.6). One facade question is about a follower rather than the path:
+  `is_showing_orbit` asks whether the segment active now is a marked parking or capture orbit,
+  which is the swap a craft makes on entering one, and a visual with no body never asks it.
+
+### 6.5 Trajectories as data
+
+`IVOrbit` and `IVTrajectory` are data: cheap `RefCounted` containers that hold no body, whose
+getters are all threadsafe and which never change once they are shared. A worker thread can make
+them by the thousand, as a project does that designs transfers, schedules departures or plans
+many craft, and hand them to the main thread, where a body follows one or a path visual draws
+one (§9.6), neither knowing the other.
+
+- **A trajectory names its segments' primaries** (`IVOrbit.parent_name`) and holds no `IVBody`.
+  Its frame, the lowest common ancestor of its primaries, and each primary's offset in that
+  frame resolve through the physical registry (§6.6) on whatever thread asks. The body ↔
+  trajectory reference cycle, and the clearing on `about_to_free_procedural_nodes` that breaks
+  it, go with the references.
+- **Nothing it derives changes once it is shared.** A trajectory derives its frame and its
+  segment boundaries as it is built, on the thread that builds it, and its gap fix refits its
+  cruise segments then, from the registry ([PHYSICAL_MODEL.md](PHYSICAL_MODEL.md)
+  *Trajectories: patched conics*). The polyline it is drawn by is display data, the path
+  visual's to build when it is shown (§9.5), as an orbit's display mesh is (§6.4).
+- **An orbit is the same.** Its getters are already threadsafe (`IVOrbit`'s class doc);
+  `update()` and its setters, which serve a body following it, stay main-thread, and an orbit a
+  worker made is never set again once it is shared.
+- **What a body adds** is what it always did: it follows its positioner and reparents at a
+  segment boundary (§6.3), resolving the new parent by name on the main thread.
+
+### 6.6 Physical state off the main thread
+
+A worker thread that designs trajectories reads the bodies it designs among: each one's parent,
+its `gravitational_parameter`, its positioner (its state at any time), its rotator (a surface's
+speed and a site's place), its geometry (a surface's and a low orbit's radius) and some of its
+attributes. All of that is physical state (§2.1) and threadsafe to read, but the way to it is
+not: `IVBody.bodies` is main-thread only, and a body is a `Node`.
+
+So Core keeps a **physical registry** beside the scene registry: for each body its name, its
+parent's name, its `gravitational_parameter` and its positioner, rotator, geometry and
+attributes, readable from any thread. The main thread writes it as bodies are built, added and
+removed, and as a body's positioner is replaced. A worker reads a record and may keep what it
+read: what it kept stays valid data after the body has moved on to another positioner, which a
+project tells its workers of by its own means. How the registry stays safe while the main
+thread writes it is Q15. Bodies a project makes during play, craft above all (§12), are in it
+like any other.
+
+### 6.7 Designing transfers
+
+`IVOrbit.solve_lambert` (universal-variable, double precision, zero-revolution) is the core of
+transfer design, and it is static and threadsafe. What a project designing transfers needs past
+it is small and generic, so it belongs here, beside the trajectory it builds; it would serve the
+Planetarium too, which could show the next window to Mars.
+
+- **A transfer as a trajectory:** between orbits about two bodies, whether they share a primary
+  or one orbits the other, at a departure and an arrival time, the patched-conic `IVTrajectory`
+  of the parking orbit, the departure hyperbola, the cruise along the Lambert arc, the arrival
+  hyperbola and the capture orbit.
+- **A boundary's impulse:** the change of velocity a trajectory makes at a segment boundary, in
+  a frame common to both segments — none where a craft crosses into another primary's sphere of
+  influence, and a burn where it changes its orbit. A plan's burns are then a query of its
+  trajectory rather than data kept beside it.
+- **A window:** a transfer's departure and arrival impulses sampled over a grid of departure and
+  arrival times, the porkchop plot, with its minimum and the faster departures along its
+  frontier of delta-v against time of flight.
+
+Each runs on any thread, reading the registry (§6.6). Flybys, multi-revolution arcs and low
+thrust (`IVManeuveringOrbit`, §15) come later.
 
 
 ## 7. IVRotator — orientation over time
@@ -1266,9 +1339,10 @@ stay as they are. Simplifying the tier is its own effort, not a prerequisite her
 ### 9.6 Paths with no body: trajectory plans
 
 A project may need to draw a trajectory that no body follows: a plan for a craft not yet built,
-shown while it is designed. Nothing in the physical model stands in the way — `IVTrajectory`
-holds its segment primaries and its LCA and has never referred to the craft — so the case is
-entirely `IVPathVisual`'s, and v0.3 supports it by making the body optional:
+shown while it is designed, or a departure no craft has taken. Nothing in the physical model
+stands in the way — `IVTrajectory` names its segment primaries and has never referred to the
+craft (§6.5) — so the case is entirely `IVPathVisual`'s, and v0.3 supports it by making the
+body optional:
 
 ```gdscript
 IVPathVisual.new(positioner: IVPositioner, body: IVBody = null)
@@ -1306,6 +1380,11 @@ Having no body brings two obligations of its own:
 - **Edits arrive at the visual, not through a body.** §6.3's listener rule exists to survive a
   positioner swap, and there is none here. A plan edit is a new `IVTrajectory` set on the
   visual; otherwise the visual listens to its positioner's own `changed`.
+
+**Many plans at once.** A project that schedules departures may show many plans together, a
+window's worth of them, so a plan's visual must be cheap: made when it is shown and freed when
+it is hidden, its polyline built from the trajectory then (§6.5), the trajectory itself shared
+with any craft that later follows it. Grouping plans under a project's own switches is Q13.
 
 *Why v0.3.* In v0.2 `IVOrbit` and `IVTrajectory` share no base, so a body-less visual would
 need a second data source beside the body facade, threaded through the rebase and pin code this
@@ -1415,14 +1494,20 @@ static func create(
   in `_enter_tree()`/`_ready()` (replacing today's ad-hoc orbit-signal reconnect).
 - Teardown: `_clear_procedural()` detaches components (breaking the trajectory↔body style
   reference cycles uniformly) and clears statics, as today.
+- **Bodies made during play.** A project may make and free bodies throughout a game — craft,
+  hundreds to thousands of them — from parts a worker thread may have built (§6.5), persisted as
+  table-built bodies are and freed with `remove()`. Lazy visuals (§8.2) and sleep (§9.4) hold an
+  unseen craft's cost to its placement, and the physical registry holds its record like any
+  other's (§6.6).
 
 
 ## 13. Migration map (associated classes)
 
 | Class | Change |
 |---|---|
-| `IVOrbit` | `extends IVPositioner`; content unchanged; already satisfies the interface |
-| `IVTrajectory` | `extends IVPositioner`; absorbs body's segment multiplexing; emits transitions (§6.3) |
+| `IVOrbit` | `extends IVPositioner`; content unchanged; already satisfies the interface; data, made and read on any thread (§6.5) |
+| `IVTrajectory` | `extends IVPositioner`; absorbs body's segment multiplexing; emits transitions (§6.3); data that names its primaries and holds no body, its frames through the physical registry and its polyline the path visual's (§§6.5–6.6); builds transfers (§6.7) |
+| Physical registry | new: each body's physical record for any thread, written by the main thread where `IVBody.bodies` is (§6.6) |
 | `IVBodyVisual` | in scope: self-driving rotation + stroboscope; constructor takes (name, geometry, rotator); shadow-caster self-management |
 | `IVBodyPositionVisual` | computes own farwarp position + HUD visibility (was `_body.farwarp_position`, `huds_visible`, signal); already `top_level` — §2.4 makes it the ordinary case rather than the exception; reports its own name and symbol as mouse targets (v0.2, §9.4) |
 | `IVPathVisual` | built from a positioner and an optional body (§9.6); reads the positioner (typed) for frames/paths; owns fragment identity; picks display meshes itself; own HUD visibility. §2.4 retires the rebased tier's reparenting, not its vertex rebase (§9.5; separate effort; Hermite tier and pin stay) |
@@ -1498,7 +1583,23 @@ v0.3 per the ground rules.
 - **Q13 — A plan's HUD switches.** A path visual with no body (§9.6) has no `flags`, so
   `IVBodyHUDsState`'s group switches and colors do not reach it. Should a plan still hide with
   Hide All, and does it join an orbit group's switch through a flags value the project gives
-  it, or answer to the project alone?
+  it, or answer to the project alone? A project that shows many plans at once (§9.6) will want
+  groups of its own, each with a switch, which argues for groups a project can define.
+- **Q14 — A craft's whole plan as one positioner (§6.3).** May a trajectory's segments be any
+  positioner, each about its parent over its interval — a surface anchor while the craft stands
+  on a pad, a fixed hold while it is docked — so that its body answers any time across its
+  handoffs? Proposed: yes, orbits remaining the only segments a path draws and the only ones the
+  gap fix refits. The alternative, handoffs the body applies as time reaches them, answers a
+  time beyond the next handoff wrongly.
+- **Q15 — Keeping the physical registry safe (§6.6).** A lock around every read and write, or a
+  registry of fixed shape whose records are written in place, with slots reserved ahead for
+  bodies made during play? A worker reads it while it plans, not every frame, so a lock costs
+  little.
+- **Q16 — Lagrange points.** A positioner holding a body at a Lagrange point of its parent and
+  the parent's primary, from their states at any time: L4 and L5 exact for a circular orbit, L1
+  and L2 from the Hill radius to first order. A project parking craft there, or the Planetarium
+  showing a telescope at Sun–Earth L2, would use it; the small-body groups place their Trojans
+  at L4 and L5 their own way.
 
 ## 15. Deferred / out of scope for v0.3
 
@@ -1528,6 +1629,23 @@ v0.3 per the ground rules.
   the handoff between anchors; sharing mouse input between `IVWorldController` and a project's
   own controls. §2.4's placement rule is what makes all three expressible; none of them is
   designed, and none blocks v0.3.
+
+
+## 16. Sequencing
+
+Proximity sleep landed in v0.2 ahead of the rest of this redesign (§9.4), and more of it can
+land in pieces. For a project that designs transfers and plans many craft on worker threads,
+four come first, in this order, each standing on the one before:
+
+1. **Trajectories as data and the physical registry** (§§6.5–6.6). They need no other part of
+   the redesign: v0.2's body keeps its segment swap, resolving a segment's primary by name on
+   the main thread.
+2. **Transfer design** (§6.7).
+3. **`IVPositioner` and its family** (§6), so that a craft can stand on a surface, hold docked
+   at a station and fly a trajectory, with the handoffs between them (§6.3, Q14).
+4. **Path visuals with no body** (§9.6), which need 3.
+
+Anchor-relative placement (§2.4) and the rest follow on their own schedule.
 
 
 ## Appendix A — Required API surface, GUI consumers (evidence)
@@ -1657,3 +1775,13 @@ Compiled from exhaustive sweep of `ui_widgets/`, `ui_components/`, `ui/`,
   corrected (§§2.3, 2.4, 9.5, 13, 15): it retires the reparent that shares chain rounding, but a
   line in a far frame still rounds its vertices at that frame's magnitude, so the vertex rebase
   stays.
+- 2026-12-06 — **Trajectories as data (§§6.5–6.7) and a sequence for landing them (§16)**, for
+  a project that designs transfers and plans many craft on worker threads. On the owner's
+  ruling, `IVOrbit` and `IVTrajectory` are cheap data containers, neither dependent on
+  `IVBody`, with threadsafe APIs: a trajectory names its primaries and resolves its frames
+  through a new registry of the bodies' physical state that any thread can read (§6.6), and
+  Core builds transfers, their impulses and their windows from Lambert arcs off the main thread
+  (§6.7). A craft passes through surface, station and trajectory positioners in its life (§1,
+  §6.3), its whole plan one positioner if a trajectory's segments may be any positioner (Q14);
+  the registry's safety (Q15) and Lagrange points (Q16) are open. The ground rules, §§2.1, 4,
+  5.4, 6.2–6.4, 9.6, 12, 13 and 14 follow.
