@@ -173,8 +173,7 @@ uniform float atm_layer_g = 0.3;
 // per body by limb_model.py --fit-skylight against its hemisphere integral; zero disables it.
 uniform vec3 atm_sky_flux = vec3(0.0);   // downwelling diffuse at the disc at mu0 = 0, / vacuum
 uniform vec3 atm_sky_slope = vec3(0.0);  // d ln(flux) / d mu0 there
-uniform vec3 atm_sky_bend = vec3(0.0);   // its curvature; NEGATIVE, which is what kills the
-                                         // term at high sun with no clamp
+uniform vec3 atm_sky_bend = vec3(0.0);   // its curvature; NEGATIVE, so high sun needs no clamp
 uniform float atm_intensity = 1.0;  // nonphysical taste: radiance multiplier (gated, see header)
 uniform float atm_thickness = 1.0;  // nonphysical taste: altitude-scale multiplier (gated)
 global uniform float iv_limb_scale; // 1.0 = taste multipliers act; 0.0 = physical, they are 1.0
