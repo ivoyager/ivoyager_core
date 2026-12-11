@@ -69,6 +69,10 @@ const STAR_CATALOG_CUTOFFS: Array[float] = [99.9, 11.0, 9.5]
 ## PHOTOMETRIC_MODEL.md.
 const HIDE_THRESHOLD_FRACTION := 0.5
 
+## Samples in the function [method set_b_v_magnitude_offsets] hands the stars shader; must
+## equal the size of its [code]b_v_magnitude_offsets[/code].
+const B_V_OFFSET_SAMPLES := 64
+
 ## Directional grid the per-bin sky density is measured over: bands of equal
 ## [code]sin(latitude)[/code] by equal longitude, so every cell holds the same solid angle.
 const DENSITY_LATITUDE_BANDS := 8
@@ -193,6 +197,9 @@ var _bin_star_counts := PackedInt32Array()
 var _bin_brightest_magnitudes := PackedFloat64Array()
 var _bin_peak_densities := PackedFloat64Array() # stars/steradian where each bin is densest
 var _drawn_bins := 0 # how long a prefix of _bin_visuals is currently visible
+var _b_v_magnitude_offsets := PackedFloat32Array() # B_V_OFFSET_SAMPLES, or empty for none
+var _b_v_offset_range := Vector2(0.0, 1.0)
+var _least_magnitude_offset := 0.0 # what the cull credits each bin's brightest star
 
 
 
@@ -230,6 +237,33 @@ func get_drawn_bin_count() -> int:
 	return _drawn_bins
 
 
+## Adds to each star's magnitude a function of its B-V, for a project that draws the field in
+## a band other than V. [param offsets] samples the function evenly from [param b_v_low] to
+## [param b_v_high], at least two samples, and the function holds its end values beyond them;
+## an empty array returns the field to V. Callable before the field is built.[br][br]
+##
+## The bins are V-magnitude bins, so [member cull_invisible_bins] credits every bin's
+## brightest star with the most brightening offset: it stays safe, and culls less where
+## the offsets differ widely.
+func set_b_v_magnitude_offsets(offsets: PackedFloat32Array, b_v_low := 0.0,
+		b_v_high := 1.0) -> void:
+	assert(offsets.is_empty() or (offsets.size() >= 2 and b_v_high > b_v_low),
+			"Offsets need two samples or more over a positive B-V range")
+	_b_v_magnitude_offsets = PackedFloat32Array()
+	_least_magnitude_offset = INF if !offsets.is_empty() else 0.0
+	_b_v_offset_range = Vector2(b_v_low, b_v_high)
+	if !offsets.is_empty():
+		_b_v_magnitude_offsets.resize(B_V_OFFSET_SAMPLES)
+		var last := offsets.size() - 1
+		for i in B_V_OFFSET_SAMPLES:
+			var sample_position := float(i * last) / (B_V_OFFSET_SAMPLES - 1)
+			var index := mini(int(sample_position), last - 1)
+			_b_v_magnitude_offsets[i] = lerpf(offsets[index], offsets[index + 1],
+					sample_position - index)
+			_least_magnitude_offset = minf(_least_magnitude_offset, _b_v_magnitude_offsets[i])
+	_apply_b_v_magnitude_offsets()
+
+
 func _build() -> void:
 	if IVCoreSettings.headless_mode:
 		return
@@ -257,6 +291,7 @@ func _build() -> void:
 	_push_psf_settings()
 	_psf_settings.changed.connect(_apply_psf_uniforms)
 	_apply_psf_uniforms() # _push_psf_settings emits nothing if every export is a default
+	_apply_b_v_magnitude_offsets()
 
 	var i := 0
 	while i < bin_meshes.size():
@@ -294,6 +329,17 @@ func _apply_psf_uniforms() -> void:
 	_psf_settings.apply_to(_shader_material)
 
 
+func _apply_b_v_magnitude_offsets() -> void:
+	if !_shader_material:
+		return
+	var offsets := _b_v_magnitude_offsets
+	if offsets.is_empty():
+		offsets = PackedFloat32Array()
+		offsets.resize(B_V_OFFSET_SAMPLES)
+	_shader_material.set_shader_parameter(&"b_v_magnitude_offsets", offsets)
+	_shader_material.set_shader_parameter(&"b_v_offset_range", _b_v_offset_range)
+
+
 # A star's rendered value falls with magnitude, so what the camera can still show is always
 # a PREFIX of the bins and what it drops is always a suffix. Walk the suffix inward from
 # the faint end, because the two tests a bin has to fail are of different kinds: its
@@ -325,7 +371,8 @@ func _get_drawn_bin_count() -> int:
 	while drawn_bins > 0:
 		var bin_index := drawn_bins - 1
 		var intensity := _psf_settings.get_point_intensity(
-				_bin_brightest_magnitudes[bin_index], fov_factor, resolution_scale, exposure)
+				_bin_brightest_magnitudes[bin_index] + _least_magnitude_offset, fov_factor,
+				resolution_scale, exposure)
 		var peak := _psf_settings.get_peak_light(intensity, resolution_scale)
 		# A sprite lights at least the pixel it lands on, however far its radius has shrunk.
 		var radius := _psf_settings.get_draw_radius(intensity, resolution_scale)

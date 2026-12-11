@@ -18,7 +18,7 @@ max_value = 200.0
 value = 24.0
 rounded = true
 alignment = 2
-suffix = "mm"
+format = "%s mm"
 
 [node name="Minus" type="Button" parent="." unique_id=1642067092]
 layout_mode = 2

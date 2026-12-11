@@ -331,6 +331,11 @@ var components: Dictionary[StringName, RefCounted] = {}
 ## This body's [IVOrbit]; null if "top" body.
 var orbit: IVOrbit: get = get_orbit, set = set_orbit
 
+## Magnitudes added to this body's own light as it is drawn and metered -- a star's disc and
+## point -- but not to the light it casts on other bodies. 0.0 is its catalog light; a project
+## drawing the scene in a band other than V sets it.
+var image_magnitude_offset := 0.0
+
 # read-only!
 ## Parent IVBody; null if this is the top star in a system. Read-only!
 var parent: IVBody

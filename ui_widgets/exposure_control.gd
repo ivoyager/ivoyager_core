@@ -84,11 +84,8 @@ func _ready() -> void:
 	for spinbox: SpinBox in [_manual_spinbox, _adjustment_spinbox]:
 		if !spinbox.tooltip_text: # a SpinBox ends the tooltip search at itself
 			spinbox.tooltip_text = tooltip_text
-		# SpinBox rewrites its text when it draws a new value and, deferred, when
-		# editing ends.
+		# A SpinBox redraws on each new value, signaled or not.
 		spinbox.draw.connect(_sign_positive_value.bind(spinbox))
-		spinbox.get_line_edit().editing_toggled.connect(
-				_sign_positive_value.bind(spinbox).unbind(1), CONNECT_DEFERRED)
 	theme_changed.connect(_fit_to_widest_values, CONNECT_DEFERRED)
 	_fit_to_widest_values()
 	if IVStateManager.initialized_core:
@@ -168,17 +165,9 @@ func _on_adjustment_value_changed(value: float) -> void:
 			ADJUSTMENT_MIN_EV)
 
 
-# TODO Godot 4.8: SpinBox gets a format property (String % rules). Check whether
-# it can replace this and its two hooks in _ready(); "%+.1f" shows zero as "+0.0".
 func _sign_positive_value(spinbox: SpinBox) -> void:
-	# SpinBox has no number format, and its prefix is followed by a space and
-	# can't depend on the value.
-	var line_edit := spinbox.get_line_edit()
-	if line_edit.is_editing() or line_edit.text.begins_with("+"):
-		return
-	if spinbox.value < spinbox.step / 2.0: # zero, or negative
-		return
-	line_edit.text = "+" + line_edit.text
+	# A format can't depend on the value, and "%+" would sign zero.
+	spinbox.format = "+%s" if spinbox.value >= spinbox.step / 2.0 else "%s"
 
 
 func _fit_to_widest_values() -> void:

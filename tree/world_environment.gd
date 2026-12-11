@@ -114,6 +114,7 @@ const UPSCALER_CLAMP_WIDTH := 4096
 static var capture_render_height := 0.0
 
 var _starmap_material: ShaderMaterial # null until _add_starmap_sky() finds a panorama
+var _found_panorama: Texture2D # the one _add_starmap_sky() found
 var _starmap_skipped := false
 var _glow_levels: Array[float] = [] # as authored for the reference height; empty = no shift
 var _glow_render_height := 0.0 # the height the Environment's levels are shifted for
@@ -221,6 +222,21 @@ func set_glow_levels(levels: Array[float]) -> void:
 	_glow_render_height = 0.0 # applied on the next frame
 
 
+## Draws [param panorama] as the background sky in place of the one found at startup, or that
+## one again if null, for a project that draws the sky in another band. It must be a linear
+## radiance map in the shipped panorama's projection (see IVOYAGER_ASSETS.md), an 8-bit sRGB
+## image as that one is or an HDR image with no texel above 1.0, with its
+## full-white texel [param panorama_scale] times the surface brightness
+## [member IVExposureManager.background_peak_magnitude_per_arcsec2] asserts for the shipped
+## one's. That is a calibration, which physical light applies, unlike
+## [member starmap_background_energy_scale]. No effect where no panorama was found.
+func set_starmap_panorama(panorama: Texture2D, panorama_scale := 1.0) -> void:
+	if !_starmap_material:
+		return
+	_starmap_material.set_shader_parameter(&"panorama", panorama if panorama else _found_panorama)
+	_starmap_material.set_shader_parameter(&"panorama_scale", panorama_scale)
+
+
 # Every glow level is a blur of the render buffer in its own texels, so an unshifted halo is
 # fixed in render pixels: narrower in a taller render, wider at a lower 3D render scale.
 func _update_glow_levels() -> void:
@@ -253,9 +269,9 @@ func _update_upscaler_clamp() -> void:
 
 # What the sky pass costs is fixed -- a full-screen bicubic resample of the panorama --
 # however little of it the exposure has left, so below one display code it is pure waste.
-# The bound on its rendered radiance is energy_multiplier x exposure: a decoded 8-bit texel
-# cannot exceed 1.0, and that ceiling is what background_peak_magnitude_per_arcsec2 states
-# the panorama's brightest texel to be. energy_multiplier is read from the material rather
+# The bound on its rendered radiance is energy_multiplier x panorama_scale x exposure: a
+# decoded 8-bit texel cannot exceed 1.0, and that ceiling, times panorama_scale, is what
+# background_peak_magnitude_per_arcsec2 states the panorama's brightest texel to be. energy_multiplier is read from the material rather
 # than taken as IVExposureManager.sky_energy so that whatever last wrote it is what this
 # answers to.
 #
@@ -271,10 +287,14 @@ func _update_starmap_skip() -> void:
 		var energy_multiplier := 0.0
 		if typeof(energy_var) == TYPE_FLOAT:
 			energy_multiplier = energy_var
+		var scale_var: Variant = _starmap_material.get_shader_parameter(&"panorama_scale")
+		var panorama_scale := 1.0
+		if typeof(scale_var) == TYPE_FLOAT:
+			panorama_scale = scale_var
 		var threshold := IVPhotometry.ONE_DISPLAY_CODE_LINEAR
 		if !_starmap_skipped:
 			threshold *= HIDE_THRESHOLD_FRACTION
-		skip = energy_multiplier * IVExposureManager.exposure < threshold
+		skip = energy_multiplier * panorama_scale * IVExposureManager.exposure < threshold
 	if skip == _starmap_skipped:
 		return
 	_starmap_skipped = skip
@@ -325,6 +345,7 @@ func _add_starmap_sky() -> void:
 
 	# Depixelating sky shader (bicubic resample) that samples the background image as-is;
 	# sky_rotation supplies the frame. See starmap_background.gdshader.
+	_found_panorama = background
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = IVGlobal.resources[&"starmap_background_shader"]
 	sky_material.set_shader_parameter(&"panorama", background)

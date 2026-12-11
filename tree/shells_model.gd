@@ -139,6 +139,11 @@ static var process_methods: Dictionary[StringName, Callable] = {}
 ## such a shell culls on when it has no farwarp box (see [method set_farwarp_box]). Register
 ## entries in [method _static_init] or from project code.
 static var shader_meshes: Dictionary[StringName, StringName] = {}
+## Called as [code]callback.call(body_name, shell_index, material)[/code] as each shell has
+## built its material, for a project that sets uniforms of its own on it, such as a spectral
+## band's (see [code]_spectral_band.gdshaderinc[/code]). A shell torn down and built again
+## builds a new material. Register entries from project code.
+static var material_built_callbacks: Array[Callable] = []
 
 ## Render height an off-screen capture is about to use, or 0.0 for none. The shared sphere's LOD
 ## ladder sizes a body in pixels, and one [MeshInstance3D] has one mesh for every viewport it
@@ -271,6 +276,10 @@ func _ready() -> void:
 	var process_args: Array = spec[&"process_args"]
 	var render_priority := _compute_render_priority(shell_specs)
 	_build_material(spec, asset_preloader, render_priority)
+	var material := get_surface_override_material(0)
+	if material:
+		for callback in material_built_callbacks:
+			callback.call(_body_name, _shell, material)
 	_apply_shell_geometry_uniforms(spec, shell_specs)
 	cast_shadow = spec[&"cast_shadow"]
 	_set_visibility_and_layers()
@@ -506,8 +515,9 @@ func _process_sun_physical_light() -> void:
 		return
 	var disc_brightness := _SUN_DISC_BRIGHTNESS
 	if IVExposureManager.physical_active and IVExposureManager.gain > 0.0:
-		disc_brightness = (IVPhotometry.get_star_disc_luminance(_sun_abs_mag, _mean_radius)
-				* IVExposureManager.gain)
+		var magnitude_offset := _body.image_magnitude_offset if _body else 0.0
+		disc_brightness = (IVPhotometry.get_star_disc_luminance(
+				_sun_abs_mag + magnitude_offset, _mean_radius) * IVExposureManager.gain)
 	if disc_brightness == _applied_sun_disc_brightness:
 		return
 	_applied_sun_disc_brightness = disc_brightness

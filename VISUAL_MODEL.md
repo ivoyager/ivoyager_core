@@ -1394,16 +1394,27 @@ moves, less than asked where one of these stops it.
 
 ## Close-range detail
 
-A fixed-resolution map runs out at orbital range — texels are kilometers wide — so the
-surface and cloud shaders synthesize what the map lacks (`shaders/_detail.gdshaderinc`):
-a C2-continuous bicubic lookup removes the texel squares, and model-space value-noise
-FBM supplies sub-texel structure. Two hard-won constants live in that include: the hash
-must be axis-asymmetric (a symmetric one correlates the field along the model axes and
-prints faint ridgelines crossing in "X" shapes), and the fade must be the C2 quintic
-(the standard cubic's discontinuous second derivative at cell boundaries is amplified by
-FBM into grid-aligned creases). Pure functions only; each including shader owns its
-uniforms and blending, and octave count is a parameter because a textual `#include`
-cannot see a caller's later `const`.
+A fixed-resolution map runs out at orbital range — texels are kilometers wide. The surface
+and cloud shaders answer with a C2-continuous bicubic lookup of their maps
+(`shaders/_detail.gdshaderinc`), which removes the texel squares, and with nothing else.
+
+**Synthesis and sharpening were tried and dropped.** Developed against the Moon, FBM
+detail added uniformly read as rubble everywhere: it roughened naturally smooth maria and
+fought continuous real features such as crater rims and rays, since uncorrelated detail
+cannot sharpen real structure, only damage it. Unsharp-mask sharpening of the albedo
+amplified compression noise in the maria and haloed terrae above about 0.3; the normal map
+fared only a little better. What would pay off is offline super-resolution of the source
+maps, or synthesis conditioned on the local structure (flats, edges and rough areas treated
+differently) rather than applied uniformly.
+
+The same include holds the model-space value noise and FBM of the procedural surfaces (the
+band pattern, the photosphere). Two hard-won constants live there: the hash must be
+axis-asymmetric (a symmetric one correlates the field along the model axes and prints faint
+ridgelines crossing in "X" shapes), and the fade must be the C2 quintic (the standard
+cubic's discontinuous second derivative at cell boundaries is amplified by FBM into
+grid-aligned creases). Pure functions only; each including shader owns its uniforms and
+blending, and octave count is a parameter because a textual `#include` cannot see a
+caller's later `const`.
 
 ## The cloud deck's phase
 

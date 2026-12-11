@@ -130,10 +130,7 @@ func _do_big_step(is_increase: bool) -> void:
 
 
 func _fit_spinbox_to_widest_value() -> void:
-	# TODO Godot 4.8: SpinBox deprecates suffix for a format property (String %
-	# rules). Move the .tscn's "mm" suffix to a format such as "%d mm", and
-	# measure the widest value through that format here.
 	var widest := "0".repeat(str(roundi(big_steps[-1])).length()) # zeros for its digits
-	if _spinbox.suffix:
-		widest += " " + _spinbox.suffix
+	if _spinbox.format:
+		widest = _spinbox.format % widest # the scene's format takes the value as %s
 	IVWidgets.fit_spinbox_to_text(_spinbox, widest)

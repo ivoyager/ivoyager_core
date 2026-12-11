@@ -53,6 +53,7 @@ render_mode skip_vertex_transform, ambient_light_disabled;
 #include "_atmosphere.gdshaderinc"
 #include "_clouds.gdshaderinc"     // the cloud deck's shadow on this shell
 #include "_point_spread_function.gdshaderinc" // body_pixel_radius / body_disc_weight (the handoff)
+#include "_spectral_band.gdshaderinc"
 
 // Auto-bound channels (Cubemaps built by IVAssetPreloader). albedo/emission decode
 // sRGB; normal/roughness are linear. All four are optional and gated by their has_* flag
@@ -180,6 +181,8 @@ void fragment() {
 	ALBEDO = has_albedo ? display_decode(texture_bicubic_cube(albedo, dir).rgb) : vec3(1.0);
 	ALBEDO = albedo_range_lo + (albedo_range_hi - albedo_range_lo) * ALBEDO;
 	ALBEDO *= display_decode(albedo_color.rgb);
+	vec3 band_reflectance = ALBEDO;
+	ALBEDO = band_albedo(ALBEDO);
 
 	if (has_roughness) {
 		ROUGHNESS = clamp(texture_bicubic_cube(roughness, dir).r * roughness_scale, 0.0, 1.0);
@@ -318,6 +321,7 @@ void fragment() {
 
 	// The pixel's coverage by this shell goes last, so it takes every term above it --
 	// except specular, which keeps the silhouette fade instead (see limb_mean_incidence).
+	band_finish(EMISSION, SPECULAR, band_reflectance, iv_emission_luminance_scale);
 	ALBEDO *= limb_fade;
 	SPECULAR *= sqrt(limb_specular_fade);
 	EMISSION *= limb_fade;

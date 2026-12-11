@@ -96,6 +96,13 @@ uniform float intensity_faint_mag = 6.5; // magnitude at the intensity floor
 uniform float intensity_gamma = 1.0; // flux compression; 1.0 = photometric, as calibrated (see header)
 uniform float intensity_scale = 0.5; // linear intensity at intensity_faint_mag
 uniform float color_saturation = 1.0; // 0 = white field; 1 = the physical B-V color (see below)
+// Magnitudes added to each star by its B-V, for a project that draws the field in a band other
+// than V; all zero, the default, is V. Set through IVStarsVisual.set_b_v_magnitude_offsets(),
+// whose B_V_OFFSET_SAMPLES this size must equal: samples evenly spaced over b_v_offset_range,
+// held at the ends beyond it. Added before the PSF, as a magnitude is, so it sizes a star's
+// saturated core as well as its light.
+uniform float b_v_magnitude_offsets[64];
+uniform vec2 b_v_offset_range = vec2(0.0, 1.0);
 // The glare wing every star carries outside its core; see psf_glare_* in
 // _point_spread_function.gdshaderinc for the law and why it is drawn here rather than left to the
 // engine's glow pass. Shared value for value with body_psf.gdshader, through IVPSFSettings.
@@ -141,6 +148,15 @@ varying flat float v_size;  // POINT_SIZE, to recover a fragment's radius in px
 #include "_point_spread_function.gdshaderinc"
 
 
+float get_b_v_magnitude_offset(float bv) {
+	float position = 63.0 * clamp((bv - b_v_offset_range.x)
+			/ (b_v_offset_range.y - b_v_offset_range.x), 0.0, 1.0);
+	int index = min(int(position), 62);
+	return mix(b_v_magnitude_offsets[index], b_v_magnitude_offsets[index + 1],
+			position - float(index));
+}
+
+
 void vertex() {
 	v_bv = CUSTOM0.y;
 	vec3 view_position = farwarp((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
@@ -149,7 +165,8 @@ void vertex() {
 	// (see header). Both compensations belong here rather than in the fragment, because a
 	// star brightened by a zoom or a taller render must saturate a correspondingly wider
 	// core -- they are what a longer exposure does, not a post-hoc gain on the pixels.
-	float flux = flux_from_magnitude(CUSTOM0.x, intensity_faint_mag);
+	float flux = flux_from_magnitude(CUSTOM0.x + get_b_v_magnitude_offset(CUSTOM0.y),
+			intensity_faint_mag);
 	float resolution_scale = VIEWPORT_SIZE.y / iv_reference_viewport_height;
 	float intensity = intensity_scale * pow(flux, intensity_gamma)
 			* point_fov_compensation(PROJECTION_MATRIX[1][1], reference_tan_half_fov,

@@ -9,7 +9,7 @@ See cloning and downloading instructions [here](https://www.ivoyager.dev/develop
 
 ## [v0.2.3] - UNRELEASED
 
-Under development using Godot 4.7.2.
+Under development using Godot 4.8.
 
 ### Added
 * Automation: Core's singletons, program objects, bodies, orbits, views and HUD states declare what an automation client, such as the Assistant plugin, may read and call, in `AUTOMATION_METHODS`, `AUTOMATION_PROPERTIES` and `AUTOMATION_KEY` constants, marking in `AUTOMATION_USER_METHODS` and `AUTOMATION_USER_PROPERTIES` those a user's assistant may also use, with gates in `is_automation_available()`. IVStateManager declares the lifecycle in `AUTOMATION_LIFECYCLE`, and IVGlobal names program objects by role in `get_automation_objects()`. The declared members are public API; see the Assistant plugin's SPECIFICATION.md §11.
@@ -29,9 +29,12 @@ Under development using Godot 4.7.2.
 * `IVTimekeeper.time_limiter` lets a project hold the clock each frame at the latest time its own work allows, so the simulator runs slower rather than ahead of server threads that fall behind. New `IVCoreSettings.allow_maximum_speed` adds a Maximum speed after the project's own in debug builds, paced by the limiter alone (`IVSpeedManager.is_maximum_speed()`, text key `TXT_MAXIMUM_SPEED`).
 * German translation: a `de` column in Core's text CSVs, which IVLanguageManager offers as "Deutsch (de)", and German Wikipedia page titles (`de.wikipedia`) in Core's tables, which IVWikiManager uses when a project loads that field.
 * `IVSBGFinisher.disable_sbg_orbits_visual` and `disable_sbg_positions_visual` leave out Core's visuals for a project that draws its small-body groups itself; such visuals may follow members that `IVSmallBodiesGroup.append_data()` adds after the group enters the tree (`group_appended`).
+* Hooks for a project that draws the scene in a spectral band other than V, such as thermal infrared, from the star field's magnitudes to the surface shaders' new spectral-band uniforms; each changes nothing until set (see *Another band* under *A project's own lighting* in [PHOTOMETRIC_MODEL.md](PHOTOMETRIC_MODEL.md)).
 * `IVTree.get_persist_mode()` reads an object's persist mode as the Save plugin does, including the plugin's new `PERSIST_MODE_OVERRIDE`, and `IVTree.free_procedural_nodes_recursive()` now uses it.
+* The editor plugin installs a project's own asset bundles beside ivoyager_assets, each from a public URL or a zip file on the developer's computer, listed in `ivoyager_core.cfg`'s new section `[core_assets]` (see `ivoyager_override_template.cfg`).
 
 ### Changed
+* [Project breaking] Section `[ivoyager_assets]` of `ivoyager_core.cfg` becomes entry `ivoyager_assets` of `[core_assets]`. A project that set `disable_asset_loader=true` sets `ivoyager_assets={}` under `[core_assets]` in its override instead.
 * [API breaking] New IVBodyProximityMonitor replaces IVSleepManager and its `hide_on_sleep`, and takes over HUD visibility and mouse targets from `IVBody._process` (see *Proximity sleep* in [GRAPHICS_PROFILING.md](GRAPHICS_PROFILING.md)). A `can_sleep` body now sleeps only while it neither draws anything nor shows a HUD the user has switched on; a project driving its own camera holds its target awake with `pin_awake()`. A project that removed `SleepManager` to turn sleep off sets new `IVCoreSettings.apply_body_sleep` false instead; the monitor itself must stay, since without it no HUD shows and nothing can be hovered.
 * Moon HUDs now show wherever their orbits are visually separate, including from other planets' systems, where sleep used to hide them.
 * Body mouse-over: a body's disc or point is hoverable at exactly its drawn size (`IVWorldController.min_click_radius` now 0), its name and symbol wherever they are drawn, and IVWorldController settles one target per frame so a body in front of another can be hovered and a hidden label cannot.
@@ -43,11 +46,14 @@ Under development using Godot 4.7.2.
 * `IVSettingsManager.change_setting()` gives a number the setting's own type, int or float.
 * Core runs without ivoyager_assets, where it raised thousands of script errors, with one warning for each kind of asset missing (none in headless mode): IVThemeManager falls back to Godot's own font from any missing font path, a body's 2D texture is null, rings without a texture are not added (new `IVRings.is_applicable()`), and small bodies groups whose binaries directory is missing are empty.
 * A manual exposure is set whole: IVExposureControl hides its adjustment SpinBox while Auto is unchecked, unchecking Auto folds the adjustment into the manual value, and `IVExposureManager.exposure_adjustment_ev` holds at 0 while `auto` is false.
+* Core's SpinBoxes (IVExposureControl, IVFocalLengthControl, IVHUDsBox and IVOptionsPopup's `option_control_properties`) use Godot 4.8's `SpinBox.format` in place of the deprecated `prefix` and `suffix`.
 
 ### Removed
 * [API breaking] 171 text keys that nothing in Core displays, from `gui_text.csv`, `hints_text.csv` and `long_text.csv`, with their rows in `wiki_extras.tsv`. A project that displayed one adds it to its own translation.
+* `IMAGE_ENHANCEMENT_EXPLORATION.md`; its findings are summarized in VISUAL_MODEL.md, "Close-range detail".
 
 ### Fixed
+* A failed assets download, such as a 404, was reported as an unreadable zip archive and left the download in the temp directory, and a successful install ended in a script error as the editor restarted.
 * Core's `views.tsv` named its time-direction column `is_reversed` where IVTableViewBuilder reads `reversed_time`, so a default view could not set reversed time.
 * Sleeping moons shadowed their planets from frozen positions, the planetary-mass moons drew no point of light from outside their planet's system, and a followed spacecraft entering a planet's system (New Horizons at Pluto) left that system's moons asleep.
 * A body reparenting under the camera without a handoff (a spacecraft trajectory segment switch) did not emit `IVGlobal.camera_tree_changed`, so camera-point eclipses and IVDynamicLight kept the old star orbiter; IVCamera now re-emits it.

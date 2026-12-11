@@ -181,11 +181,12 @@ const AUTOMATION_USER_METHODS: Array[StringName] = [&"get_option_enumeration"]
 ## [SpinBox], properties can include "min_value", "max_value", etc.
 @export var option_control_properties: Dictionary[StringName, Dictionary] = {
 	camera_transfer_time = {max_value = 10.0},
-	label3d_names_size_percent = {min_value = 20, max_value = 500, step = 10, suffix = "%"},
-	body_symbol_size_percent = {min_value = 20, max_value = 500, step = 10, suffix = "%"},
-	small_bodies_symbol_size_percent = {min_value = 10, max_value = 250, step = 10, suffix = "%"},
+	label3d_names_size_percent = {min_value = 20, max_value = 500, step = 10, format = "%s %%"},
+	body_symbol_size_percent = {min_value = 20, max_value = 500, step = 10, format = "%s %%"},
+	small_bodies_symbol_size_percent = {min_value = 10, max_value = 250, step = 10,
+			format = "%s %%"},
 	small_bodies_point_size = {min_value = 1, max_value = 20},
-	screenshot_width = {min_value = 300, max_value = 8192, step = 2, suffix = "px"},
+	screenshot_width = {min_value = 300, max_value = 8192, step = 2, format = "%s px"},
 }
 
 ## Option tooltips, keyed by setting. Values are translation keys (Core's are in

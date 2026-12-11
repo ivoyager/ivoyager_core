@@ -36,6 +36,10 @@ shader_type sky;
 
 uniform sampler2D panorama : filter_linear, source_color, hint_default_black;
 uniform float energy_multiplier : hint_range(0, 128) = 1.0;
+// The panorama's full-white texel in units of the surface brightness the anchor asserts for
+// the shipped one: 1.0 for that panorama, and a calibration, never a by-eye level, for one a
+// project draws instead (IVWorldEnvironment.set_starmap_panorama()).
+uniform float panorama_scale = 1.0;
 // Compensating-camera exposure; its INACTIVE_EXPOSURE when that system is off (see
 // stars.gdshader). The
 // panorama is an extended source, so exposure is its ONLY view-dependent term -- surface
@@ -52,5 +56,5 @@ void sky() {
 	// convention as the spatial shaders: the sky pass expects display-referred COLOR on the
 	// renderer that expects display-referred ALBEDO, and its own conversions then cancel.
 	COLOR = display_write(display_decode(texture_bicubic(panorama, uv).rgb)
-			* (energy_multiplier * iv_exposure));
+			* (energy_multiplier * panorama_scale * iv_exposure));
 }

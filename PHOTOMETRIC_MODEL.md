@@ -285,6 +285,17 @@ then speak the same units, and every join already exists:
   provider whose candidates are expensive computes them elsewhere and returns the latest.
   Without one, the outs are to hold the metered value (`auto = false`, `manual_exposure_ev`) or
   offset it (`exposure_adjustment_ev`).
+- *Another band.* A project that draws the scene in a band other than V, such as thermal
+  infrared, keeps Core's photometry and moves what the band changes through hooks that change
+  nothing until set: `IVStarsVisual.set_b_v_magnitude_offsets()` (a star's magnitude by its
+  B−V), `IVBody.image_magnitude_offset` (what a star draws and meters, not the light it casts),
+  `IVWorldEnvironment.set_starmap_panorama()` (another panorama, calibrated), a subclass of
+  `IVBodyPSF` through `IVBodyFinisher.replacement_body_psf_class` that overrides
+  `_get_reflected_apparent_magnitude()` and `_get_lit_direction()`,
+  `IVExposureManager.body_luminance_override` (a body's metered luminances), and the
+  spectral-band uniforms of the surface and band-pattern shaders
+  (`_spectral_band.gdshaderinc`), whose materials `IVShellsModel.material_built_callbacks`
+  reaches.
 
 **3. Godot's own physical light and auto exposure: one exposure authority, and it cannot be
 both.** *Overview* gives three reasons we do not use `CameraAttributesPhysical`, and none of
@@ -1204,6 +1215,12 @@ erased), so the correction holds with physical light OFF as well and the two mod
 differ by exposure alone — toggling the setting moves the sky and the stars together.
 At rest exposure the whole sky rides `exposure_max_ev` above the authored look.
 
+A project that draws the sky in another band swaps the panorama with
+`IVWorldEnvironment.set_starmap_panorama()`, giving it in the same encoding with a
+`panorama_scale`: its full-white texel in units of the anchor's. That is a calibration and
+physical light applies it, where `starmap_background_energy_scale` is a by-eye level physical
+light supersedes. The rest of such a project's hooks are under *A project's own lighting*.
+
 ## Skipping what the camera has metered away
 
 Metering's output is also a visibility decision. Once the camera has stopped down for a
@@ -1271,9 +1288,10 @@ tipping over a boundary.
 
 ### The panorama
 
-Its rendered radiance is bounded by `energy_multiplier * iv_exposure`: a decoded 8-bit texel
-cannot exceed 1.0, and 1.0 is precisely what `background_peak_magnitude_per_arcsec2` asserts
-the brightest texel to be. Nothing else is view-dependent — an extended source sampled per
+Its rendered radiance is bounded by `energy_multiplier * panorama_scale * iv_exposure`: a
+decoded 8-bit texel cannot exceed 1.0, and 1.0 is precisely what
+`background_peak_magnitude_per_arcsec2` asserts the brightest texel to be, times
+`panorama_scale` for a panorama a project draws in its place. Nothing else is view-dependent — an extended source sampled per
 pixel holds its surface brightness across fov and resolution — so this is the one skip with
 no capture hazard and no geometry in it. With the shipped anchor the sky goes at exposure
 1.75e-3, 10.2 EV below the dark-adapted rest, which an EV sweep confirms to the stop.

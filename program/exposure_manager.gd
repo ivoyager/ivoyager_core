@@ -367,6 +367,13 @@ var nightside_twilight_angle := 20.0 * IVUnits.DEG
 ## body metering: a fully dark body meters as starlit terrain, which is what
 ## exposure rides toward (up to [member exposure_max_ev]) on a night side.
 var ambient_starlight_illuminance := 2e-4 * IVUnits.CANDELA / IVUnits.METER ** 2
+## A project's own luminances for a body's lit and dark surfaces, for one that draws bodies
+## in a band other than V. Called as [code]override.call(body, illuminance, shadow_fraction)[/code]
+## with the star's illuminance at the body and the share of it not eclipsed, it returns
+## [code]Vector2(lit, dark)[/code] in the units [method get_candidate_exposure_ev] takes, or a
+## negative [code]x[/code] for a body to meter as Core meters it, by its albedo. Each candidate
+## keeps its own weighting; only the luminances change. Unset, every body meters by its albedo.
+var body_luminance_override := Callable()
 
 var _camera: Camera3D
 var _star: IVBody
@@ -447,7 +454,8 @@ func get_body_exposure_ev(body: IVBody) -> float:
 		return NAN
 	var luminance := 0.0
 	if body.flags & IVBody.BodyFlags.BODYFLAGS_STAR:
-		luminance = IVPhotometry.get_star_disc_luminance(star_absolute_magnitude, body.mean_radius)
+		luminance = IVPhotometry.get_star_disc_luminance(
+				star_absolute_magnitude + body.image_magnitude_offset, body.mean_radius)
 	else:
 		var star_vector := _star.global_position - body.global_position
 		var star_distance := star_vector.length()
@@ -455,7 +463,7 @@ func get_body_exposure_ev(body: IVBody) -> float:
 				IVPhotometry.get_apparent_magnitude(star_absolute_magnitude, star_distance))
 		var shadow_fraction := IVSunOcclusionManager.get_parent_shadow_fraction(body, _star,
 				star_vector, star_distance)
-		luminance = _get_lit_luminance(_get_albedo(body), illuminance, shadow_fraction)
+		luminance = _get_body_luminances(body, illuminance, shadow_fraction).x
 	if luminance <= 0.0:
 		return NAN
 	return log(metering_key / (luminance * gain)) / LOG_2
@@ -835,7 +843,7 @@ func _get_metering_target() -> float:
 			if star_weight <= 0.0:
 				continue
 			var disc_luminance := IVPhotometry.get_star_disc_luminance(
-					star_absolute_magnitude, body.mean_radius)
+					star_absolute_magnitude + body.image_magnitude_offset, body.mean_radius)
 			min_exposure = minf(min_exposure, _get_candidate_exposure(disc_luminance,
 					star_weight, log_rest, rest_exposure))
 			continue
@@ -874,7 +882,6 @@ func _get_metering_target() -> float:
 		# face the way disc-average metering does.
 		var lit_visible := _get_lit_visible_fraction(body, star_vector, star_distance,
 				camera_vector, camera_distance)
-		var albedo := _get_albedo(body)
 		var apparent_magnitude := IVPhotometry.get_apparent_magnitude(
 				star_absolute_magnitude, star_distance)
 		var illuminance := IVPhotometry.get_illuminance_from_apparent_magnitude(
@@ -883,7 +890,8 @@ func _get_metering_target() -> float:
 				star_vector, star_distance)
 		# Ambient starlight is the floor of both candidates: eclipse shadow
 		# removes sunlight, not starlight, matching the shaders.
-		var lit_luminance := _get_lit_luminance(albedo, illuminance, shadow_fraction)
+		var luminances := _get_body_luminances(body, illuminance, shadow_fraction)
+		var lit_luminance := luminances.x
 		# The lit candidate's hold weakens as the lit share of the disc falls
 		# (the nightside_*_lit_fraction ramp): lit AREA alone collapses within
 		# a few degrees of the terminator, which read as an abrupt plunge;
@@ -895,7 +903,7 @@ func _get_metering_target() -> float:
 		if lit_weight > 0.0 and lit_luminance > 0.0:
 			min_exposure = minf(min_exposure, _get_candidate_exposure(lit_luminance,
 					lit_weight, log_rest, rest_exposure))
-		var dark_luminance := albedo * ambient_starlight_illuminance / PI
+		var dark_luminance := luminances.y
 		var dark_weight := view_factor * _get_ramp_weight(screen_fraction * (1.0 - lit_visible),
 				meter_fraction_start, meter_fraction_full)
 		if dark_weight > 0.0 and dark_luminance > 0.0:
@@ -1338,6 +1346,18 @@ func _get_star_absolute_magnitude() -> float:
 
 func _get_lit_luminance(albedo: float, illuminance: float, shadow_fraction: float) -> float:
 	return albedo * (illuminance * shadow_fraction + ambient_starlight_illuminance) / PI
+
+
+# (lit, dark): body_luminance_override's, or the albedo's in the star's light and starlight.
+func _get_body_luminances(body: IVBody, illuminance: float, shadow_fraction: float) -> Vector2:
+	if body_luminance_override.is_valid():
+		var luminances: Vector2 = body_luminance_override.call(body, illuminance,
+				shadow_fraction)
+		if luminances.x >= 0.0:
+			return luminances
+	var albedo := _get_albedo(body)
+	return Vector2(_get_lit_luminance(albedo, illuminance, shadow_fraction),
+			albedo * ambient_starlight_illuminance / PI)
 
 
 func _get_albedo(body: IVBody) -> float:

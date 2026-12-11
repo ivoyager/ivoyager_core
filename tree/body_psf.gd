@@ -409,7 +409,8 @@ func _set_rim_parameters(camera: Camera3D) -> void:
 	if !_is_sun and _star:
 		var star_vector := _star.global_position - _body.global_position
 		if !star_vector.is_zero_approx():
-			sun_direction = to_camera_frame(star_vector.normalized(), camera_basis)
+			sun_direction = to_camera_frame(_get_lit_direction(star_vector.normalized(),
+					-to_body.normalized()), camera_basis)
 	var radius_scale := 1.0 / _equatorial_radius if _equatorial_radius > 0.0 else 0.0
 	var conic := get_limb_conic(to_body, pole, _equatorial_radius, _polar_radius, camera_basis)
 	var is_lit_by_eye := !_is_sun and !IVExposureManager.physical_active
@@ -559,11 +560,11 @@ static func get_conic_semi_axes(conic: Basis) -> Vector2:
 func _get_star_apparent_magnitude(camera_distance: float) -> float:
 	if is_nan(_absolute_magnitude):
 		return INF
-	return IVPhotometry.get_apparent_magnitude(_absolute_magnitude, camera_distance)
+	return (IVPhotometry.get_apparent_magnitude(_absolute_magnitude, camera_distance)
+			+ _body.image_magnitude_offset)
 
 
-# The whole body's reflected flux as the magnitude an unresolved source of that flux
-# would have. Phase, eclipse and both distances enter here; the albedo and the phase
+# Phase, eclipse and both distances enter here; the albedo and the phase
 # law are the body's own, so the point dims through phase exactly as the disc it
 # hands off to (see IVPhotometry.get_disc_phase_function for what that costs).
 #
@@ -573,6 +574,11 @@ func _get_star_apparent_magnitude(camera_distance: float) -> float:
 # contributes, already scaled by its end of the crossfade, and flux is what sums - so it
 # enters before the magnitude conversion and not after. A body with no rings publishes
 # nothing and pays one add.
+
+## Returns the whole body's reflected flux as the magnitude an unresolved source of that
+## flux would have; [member IVBodyFinisher.replacement_body_psf_class] lets a subclass
+## return another light, such as heat, which then sets the core and the lit lune's level.
+## Called each frame the body shows, before [method _get_lit_direction].
 func _get_reflected_apparent_magnitude(camera: Camera3D, camera_distance: float) -> float:
 	var star_vector := _star.global_position - _body.global_position
 	var star_distance := star_vector.length()
@@ -597,6 +603,15 @@ func _get_reflected_apparent_magnitude(camera: Camera3D, camera_distance: float)
 			/ (camera_distance * camera_distance))
 	_refresh_color(illuminance, ring_illuminance)
 	return IVPhotometry.get_apparent_magnitude_from_illuminance(illuminance + ring_illuminance)
+
+
+## Returns the direction, global and from the body's centre, its lit side faces as the quad
+## draws it: [param sun_direction], the sun's. A subclass whose light is not all on the
+## sunlit side, such as heat spread round the body, returns another; [param camera_direction]
+## is the camera's. Both are unit vectors. It moves only the light's shape, the lune and the
+## sky side of the rim; [method _get_reflected_apparent_magnitude] sets its level.
+func _get_lit_direction(sun_direction: Vector3, _camera_direction: Vector3) -> Vector3:
+	return sun_direction
 
 
 # The Lunar-Lambert L of the body's own surface shell, so the point's phase law is the

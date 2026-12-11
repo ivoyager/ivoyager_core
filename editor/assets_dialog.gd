@@ -21,30 +21,29 @@
 extends AcceptDialog
 class_name IVAssetsDialog
 
-## Editor-only AcceptDialog that prompts the user to download or update
-## [code]res://addons/ivoyager_assets[/code].
+## Editor-only AcceptDialog that prompts the user to install or update asset
+## bundles at [code]res://addons/<bundle_name>[/code].
 ##
-## Popped up by [IVEditorPlugin] when the assets directory is missing or its
-## version doesn't match the version specified in the plugin config. Pressing
-## "Download" hands off to [IVAssetsLoader].
+## Popped up by [IVEditorPlugin] when a bundle in [code][core_assets][/code] is
+## missing or its version doesn't match the version its entry specifies.
+## Pressing "Download" (or "Install", if every bundle comes from this computer)
+## hands off to the assets loader.
 
 
 const ASSETS_REPOSITORY := "https://github.com/ivoyager/asset_downloads"
 
-## Dialog text (with one [code]%s[/code] for expected version) used when no
-## ivoyager_assets directory is present.
-const MISSING_FORMAT := """I, Voyager requires assets to run!
-
-Press "Download" to download assets %s and install at res://addons/ivoyager_assets.
-
-Press "Close" to manage assets manually.
-"""
-
-## Dialog text (with three [code]%s[/code] slots for present, expected, expected
-## versions) used when ivoyager_assets is present but at the wrong version.
-const MISMATCH_FORMAT := """res://addons/ivoyager_assets %s does not match expected %s.
-
-Press "Download" to download %s and replace existing ivoyager_assets.
+## Dialog text heading the list of bundles.
+const HEADER := "This project requires assets that are missing or out of date:\n\n"
+## A bundle's line (with two [code]%s[/code] slots for bundle name and expected
+## version) when its directory or its assets.cfg is missing.
+const MISSING_FORMAT := "res://addons/%s is missing; expected %s.\n"
+## A bundle's line (with three [code]%s[/code] slots for bundle name, present
+## and expected versions) when it is present at the wrong version.
+const MISMATCH_FORMAT := "res://addons/%s %s does not match expected %s.\n"
+## Dialog text following the list of bundles (with two [code]%s[/code] slots for
+## the button's text and "it" or "them").
+const FOOTER := """
+Press "%s" to install %s, replacing any present.
 
 Press "Close" to manage assets manually.
 """
@@ -68,26 +67,38 @@ model comes up broken, any one of these fixes it:
 
 func _ready() -> void:
 	dialog_hide_on_ok = false
-	ok_button_text = "Download"
 	set_unparent_when_invisible(true)
 	confirmed.connect(_on_confirmed)
 	canceled.connect(queue_free)
 	(%RepositoryRTL as RichTextLabel).meta_clicked.connect(_on_meta_clicked)
 
 
-## Sets the dialog body text. Pass an empty [param present_version] (the
-## default) when there's no existing assets directory.
-func update_dialog(expected_version: String, present_version := "") -> void:
+## Sets the dialog body text and button. [param stale_bundles] maps each bundle's
+## name to its [code][core_assets][/code] entry, with key
+## [code]present_version[/code] added ("" if none is present).
+func update_dialog(stale_bundles: Dictionary[String, Dictionary]) -> void:
 	var label := %DialogLabel as Label
-	if present_version == "":
-		label.text = MISSING_FORMAT % expected_version
-	else:
-		label.text = MISMATCH_FORMAT % [present_version, expected_version, expected_version]
+	var is_any_download := false
+	label.text = HEADER
+	for bundle_name in stale_bundles:
+		var bundle := stale_bundles[bundle_name]
+		var expected_version: String = bundle.version
+		var present_version: String = bundle.present_version
+		var source: String = bundle.source
+		if source.begins_with("https://") or source.begins_with("http://"):
+			is_any_download = true
+		if present_version == "":
+			label.text += MISSING_FORMAT % [bundle_name, expected_version]
+		else:
+			label.text += MISMATCH_FORMAT % [bundle_name, present_version, expected_version]
+	ok_button_text = "Download" if is_any_download else "Install"
+	label.text += FOOTER % [ok_button_text, "them" if stale_bundles.size() > 1 else "it"]
 	label.text += IMPORT_NOTE
+	(%RepositoryRTL as RichTextLabel).visible = stale_bundles.has("ivoyager_assets")
 
 
-## Updates the progress bar; intended to be connected to
-## [signal IVAssetsLoader.progress_changed].
+## Updates the progress bar; intended to be connected to the assets loader's
+## [code]progress_changed[/code] signal.
 func update_progress(progress: float) -> void:
 	_progress_bar.value = progress
 

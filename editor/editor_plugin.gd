@@ -31,9 +31,9 @@ extends EditorPlugin
 ## enable the plugin (or quit and restart the editor) for your changes to have
 ## effect.[br][br]
 ##
-## The editor plugin also checks [code]ivoyager_assets[/code] presence and
-## version and offers to download current assets if appropriate (see
-## [IVAssetsDialog] and [IVAssetsLoader]).
+## The editor plugin also checks the presence and version of each asset bundle
+## in [code][core_assets][/code], such as [code]ivoyager_assets[/code], and
+## offers to install those missing or out of date (see [IVAssetsDialog]).
 
 
 ## Plugin names that must be enabled before [code]ivoyager_core[/code].
@@ -151,50 +151,58 @@ func _add_shader_globals() -> void:
 
 
 func _handle_assets_update() -> void:
-	var disable_asset_loader: bool = _config.get_value("ivoyager_assets", "disable_asset_loader")
-	if disable_asset_loader:
+	if !_config.has_section("core_assets"):
 		return
-	
+
 	# Delay allows other Editor setup and is aesthetically pleasing...
 	for i in 20:
 		await get_tree().process_frame
-	
-	var expected_version: String = _config.get_value("ivoyager_assets", "version")
-	var present_version := ""
-	var assets_config := IVPluginUtils.get_config("res://addons/ivoyager_assets/assets.cfg")
-	
-	if assets_config:
-		if assets_config.has_section("ivoyager_assets"):
-			present_version = assets_config.get_value("ivoyager_assets", "version")
+
+	# Bundles missing or not at their expected version, with "present_version" added.
+	var stale_bundles: Dictionary[String, Dictionary] = {}
+	for bundle_name in _config.get_section_keys("core_assets"):
+		var value: Variant = _config.get_value("core_assets", bundle_name)
+		if !value: # could be null or {} to negate
+			continue
+		assert(typeof(value) == TYPE_DICTIONARY, "'%s' must specify a Dictionary" % bundle_name)
+		var bundle: Dictionary = value
+		var expected_version: String = bundle.version
+		var present_version := ""
+		var assets_config := IVPluginUtils.get_config("res://addons/%s/assets.cfg" % bundle_name)
+		if assets_config and assets_config.has_section(bundle_name):
+			present_version = assets_config.get_value(bundle_name, "version", "")
 		if present_version == expected_version:
-			print("Assets (res://addons/ivoyager_assets) %s is current...\n" % present_version)
-			return # We're good!
-	
+			print("Assets (res://addons/%s) %s is current...\n" % [bundle_name, present_version])
+			continue
+		bundle = bundle.duplicate()
+		bundle.present_version = present_version
+		stale_bundles[bundle_name] = bundle
+	if !stale_bundles:
+		return # We're good!
+
 	# Don't popup download dialog while the plugins window or other exclusive
 	# window is open (e.g., progress bar if the Editor is working on someting).
 	var last_exclusive_window := get_last_exclusive_window()
 	if last_exclusive_window != get_window(): # no exclusive popup window now
 		last_exclusive_window.visibility_changed.connect(
-				_popup_assets_dialog.bind(expected_version, present_version), CONNECT_ONE_SHOT)
+				_popup_assets_dialog.bind(stale_bundles), CONNECT_ONE_SHOT)
 		return
-	
-	_popup_assets_dialog(expected_version, present_version)
+
+	_popup_assets_dialog(stale_bundles)
 
 
-func _popup_assets_dialog(expected_version: String, present_version := "") -> void:
+func _popup_assets_dialog(stale_bundles: Dictionary[String, Dictionary]) -> void:
 	# Frame delay needed when opening after ProjectSettings/Plugins window closes...
 	await get_tree().process_frame
 	var assets_dialog: IVAssetsDialog = preload("assets_dialog.tscn").instantiate()
-	assets_dialog.confirmed.connect(_init_assets_loader.bind(assets_dialog))
-	assets_dialog.update_dialog(expected_version, present_version)
+	assets_dialog.confirmed.connect(_init_assets_loader.bind(stale_bundles, assets_dialog))
+	assets_dialog.update_dialog(stale_bundles)
 	EditorInterface.popup_dialog_centered(assets_dialog)
 
 
-func _init_assets_loader(assets_dialog: IVAssetsDialog) -> void:
-	var source: String = _config.get_value("ivoyager_assets", "source")
-	var version: String = _config.get_value("ivoyager_assets", "version")
-	var size_mib: float = _config.get_value("ivoyager_assets", "size_mib")
-	var assets_loader := preload("assets_loader.gd").new(source, version, size_mib)
+func _init_assets_loader(stale_bundles: Dictionary[String, Dictionary],
+		assets_dialog: IVAssetsDialog) -> void:
+	var assets_loader := preload("assets_loader.gd").new(stale_bundles)
 	assets_loader.progress_changed.connect(assets_dialog.update_progress)
 	assets_loader.finished_or_failed.connect(assets_dialog.queue_free)
 	add_child(assets_loader)

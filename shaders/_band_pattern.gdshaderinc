@@ -51,6 +51,9 @@ render_mode skip_vertex_transform, ambient_light_disabled;
 #include "_sun_occlusion.gdshaderinc"
 #include "_atmosphere.gdshaderinc"
 #include "_point_spread_function.gdshaderinc" // body_pixel_radius / body_disc_weight (the handoff)
+#include "_spectral_band.gdshaderinc"
+
+global uniform float iv_emission_luminance_scale; // rendered units per cd/m^2; for band_finish()
 
 
 // ----- color and level -----
@@ -306,6 +309,8 @@ void fragment() {
 	// clamps ALBEDO, so the only cost of raising it is this shader's own band tops.
 	float peak = max(color.r, max(color.g, color.b));
 	ALBEDO = peak > albedo_ceiling ? color * (albedo_ceiling / peak) : color;
+	vec3 band_reflectance = ALBEDO;
+	ALBEDO = band_albedo(ALBEDO);
 
 	ROUGHNESS = clamp(roughness_scale, 0.0, 1.0);
 	METALLIC = metallic;
@@ -413,6 +418,7 @@ void fragment() {
 
 	// The pixel's coverage by this shell goes last, so it takes every term above it --
 	// except specular, which keeps the silhouette fade instead (see limb_mean_incidence).
+	band_finish(EMISSION, SPECULAR, band_reflectance, iv_emission_luminance_scale);
 	ALBEDO *= limb_fade;
 	SPECULAR *= sqrt(limb_specular_fade);
 	EMISSION *= limb_fade;
