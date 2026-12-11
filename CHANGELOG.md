@@ -9,7 +9,7 @@ See cloning and downloading instructions [here](https://www.ivoyager.dev/develop
 
 ## [v0.2.3] - UNRELEASED
 
-Under development using Godot 4.7.2.
+Under development using Godot 4.8.
 
 ### Added
 * Automation: Core's singletons, program objects, bodies, orbits, views and HUD states declare what an automation client, such as the Assistant plugin, may read and call, in `AUTOMATION_METHODS`, `AUTOMATION_PROPERTIES` and `AUTOMATION_KEY` constants, marking in `AUTOMATION_USER_METHODS` and `AUTOMATION_USER_PROPERTIES` those a user's assistant may also use, with gates in `is_automation_available()`. IVStateManager declares the lifecycle in `AUTOMATION_LIFECYCLE`, and IVGlobal names program objects by role in `get_automation_objects()`. The declared members are public API; see the Assistant plugin's SPECIFICATION.md §11.
@@ -46,6 +46,7 @@ Under development using Godot 4.7.2.
 * `IVSettingsManager.change_setting()` gives a number the setting's own type, int or float.
 * Core runs without ivoyager_assets, where it raised thousands of script errors, with one warning for each kind of asset missing (none in headless mode): IVThemeManager falls back to Godot's own font from any missing font path, a body's 2D texture is null, rings without a texture are not added (new `IVRings.is_applicable()`), and small bodies groups whose binaries directory is missing are empty.
 * A manual exposure is set whole: IVExposureControl hides its adjustment SpinBox while Auto is unchecked, unchecking Auto folds the adjustment into the manual value, and `IVExposureManager.exposure_adjustment_ev` holds at 0 while `auto` is false.
+* Core's SpinBoxes (IVExposureControl, IVFocalLengthControl, IVHUDsBox and IVOptionsPopup's `option_control_properties`) use Godot 4.8's `SpinBox.format` in place of the deprecated `prefix` and `suffix`.
 
 ### Removed
 * [API breaking] 171 text keys that nothing in Core displays, from `gui_text.csv`, `hints_text.csv` and `long_text.csv`, with their rows in `wiki_extras.tsv`. A project that displayed one adds it to its own translation.

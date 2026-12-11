@@ -34,7 +34,7 @@ step = 10.0
 value = 100.0
 rounded = true
 alignment = 2
-suffix = "%"
+format = "%s %%"
 
 [node name="Symbols" type="HBoxContainer" parent="BodiesHeaders" unique_id=1651322772]
 layout_mode = 2
@@ -51,7 +51,7 @@ step = 10.0
 value = 100.0
 rounded = true
 alignment = 2
-suffix = "%"
+format = "%s %%"
 
 [node name="Sun" parent="." unique_id=1674394147 instance=ExtResource("2_5wuu7")]
 layout_mode = 2
@@ -145,7 +145,7 @@ step = 10.0
 value = 40.0
 rounded = true
 alignment = 2
-suffix = "%"
+format = "%s %%"
 
 [node name="AsteroidsFoldable" parent="." unique_id=226119850 instance=ExtResource("3_q41io")]
 layout_mode = 2
