@@ -53,6 +53,7 @@ Under development using Godot 4.8.
 * `IMAGE_ENHANCEMENT_EXPLORATION.md`; its findings are summarized in VISUAL_MODEL.md, "Close-range detail".
 
 ### Fixed
+* Under the Compatibility renderer the sun showed a black disc at its centre while its disc handed off to its point (about 1.3–3 AU in a small window, 3–7 AU full screen): the disc's depth hid its IVBodyPSF quad, which drew after it. IVShellsModel sun-mode now sorts the disc in front of the quad.
 * Web exports built with Godot 4.8 failed at startup with a cascade of script errors: its web templates have no `RenderingDevice`, and Core scripts that named it could not parse. `IVGlobal.video_adapter_type` now holds new enum `IVGlobal.DeviceType`, with the engine's values, and new `IVGraphicsManager.get_max_texture_size()` asks the GPU where a renderer can.
 * A failed assets download, such as a 404, was reported as an unreadable zip archive and left the download in the temp directory, and a successful install ended in a script error as the editor restarted.
 * Core's `views.tsv` named its time-direction column `is_reversed` where IVTableViewBuilder reads `reversed_time`, so a default view could not set reversed time.

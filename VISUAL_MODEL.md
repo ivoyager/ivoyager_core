@@ -966,7 +966,11 @@ out of the middle of its own crossfade. So a **lit disc discards at one threshol
 `IVBodyPSF` collapses the ramp (`HANDOFF_STEP_RATIO`) so that threshold and the core's
 onset coincide — neither a gap nor a double-count, and the trade happens at a size the
 solve has already matched. Only a shell that is *already* transparent — a cloud deck, a
-limb, an emissive star disc — can afford to crossfade, and those still do.
+limb, an emissive star disc — can afford to crossfade, and those still do. The star disc
+writes depth all the same (`depth_draw_always`, so HUDs behind the sun stay hidden), which is
+safe only because its quad paints first: the two share a node origin, a sort tie that
+Compatibility broke the wrong way — a dark hole in the sun's centre through the whole trade —
+so sun-mode sorts the disc at its near surface (`sorting_offset` = its radius).
 Each shader resolves the pixel radius against its **own** `VIEWPORT_SIZE`, so an
 off-screen capture fades at its own buffer's scale rather than the main window's — the
 same reason nothing viewport-dependent is allowed on the CPU side here.
