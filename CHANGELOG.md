@@ -7,9 +7,9 @@ File format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 See cloning and downloading instructions [here](https://www.ivoyager.dev/developers/).
 
 
-## [v0.2.3] - UNRELEASED
+## [v0.2.3] - 2026-12-13
 
-Under development using Godot 4.8.
+Released using Godot 4.8.
 
 ### Added
 * Automation: Core's singletons, program objects, bodies, orbits, views and HUD states declare what an automation client, such as the Assistant plugin, may read and call, in `AUTOMATION_METHODS`, `AUTOMATION_PROPERTIES` and `AUTOMATION_KEY` constants, marking in `AUTOMATION_USER_METHODS` and `AUTOMATION_USER_PROPERTIES` those a user's assistant may also use, with gates in `is_automation_available()`. IVStateManager declares the lifecycle in `AUTOMATION_LIFECYCLE`, and IVGlobal names program objects by role in `get_automation_objects()`. The declared members are public API; see the Assistant plugin's SPECIFICATION.md §11.
@@ -548,7 +548,7 @@ Requires plugin [ivoyager_table_reader](https://github.com/ivoyager/ivoyager_tab
 ##
 I, Voyager projects v0.0.16 and earlier used a different core submodule [ivoyager](https://github.com/ivoyager/ivoyager) (now depreciated); see previous changelog [here](https://github.com/ivoyager/ivoyager/blob/master/CHANGELOG.md).
 
-[v0.2.3]: https://github.com/ivoyager/ivoyager_core/compare/v0.2.2...HEAD
+[v0.2.3]: https://github.com/ivoyager/ivoyager_core/compare/v0.2.2...v0.2.3
 [v0.2.2]: https://github.com/ivoyager/ivoyager_core/compare/v0.2.1...v0.2.2
 [v0.2.1]: https://github.com/ivoyager/ivoyager_core/compare/v0.2...v0.2.1
 [v0.2]: https://github.com/ivoyager/ivoyager_core/compare/v0.1.2...v0.2
