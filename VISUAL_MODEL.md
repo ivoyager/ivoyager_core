@@ -1614,6 +1614,17 @@ this is the spatial one.
   104 of 177 moons carry no albedo at all, and the phase law needs the body's surface
   BRDF. The named asteroids are the cheapest next step — all five are non-lazy and carry
   both an albedo and an explicit `magnitude` (H).
+- **A name's outline goes black over the sun's disc when the name is in front of it.** A
+  `Label3D` draws its outline and glyphs as two layers at two fixed priorities
+  (`HUD_RENDER_PRIORITY` − 1 and `HUD_RENDER_PRIORITY`), and a star's quad sorts at the
+  glyphs' priority, so every outline paints before the glare. Outside the disc the glare
+  washes the outline out; over a fully drawn disc the quad stands behind the disc's depth
+  (*How a shell leaves*), so the outline stays black there, a font-shaped dark patch on the
+  sun. Seen only while the disc is whole and a few pixels across (full screen at render
+  scale 85 % or more, the sun at ~2 au). Left in deliberately: putting the quad at the
+  outlines' priority instead brings back glyphs drawn over the glare of labels behind the
+  sun, which is far more common. The real fix draws a name's outline and glyphs in one
+  pass, at one priority, with a text shader of our own.
 - **Analytic-shadow receiver gaps.** A body whose material never opts in gets no
   eclipse, transit or ring shading on its surface: the five packed `.glb` bodies and
   every `FALLBACK`-class moon (both on `StandardMaterial3D` — the same two classes the
