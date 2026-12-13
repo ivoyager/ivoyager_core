@@ -235,12 +235,29 @@ static func get_render_size(viewport: Viewport) -> Vector2:
 	return (pixels * viewport.scaling_3d_scale).floor() # the engine truncates too
 
 
+## Returns the largest 2D texture this GPU can render, in pixels on a side, or [param
+## fallback] (by default the size every mainstream GPU meets) where the renderer cannot say, as
+## Compatibility cannot. Use it in place of [RenderingDevice]'s own
+## [code]limit_get()[/code], which a build without [RenderingDevice] (every web export) does
+## not have: a script that names it fails to parse there.
+static func get_max_texture_size(fallback := 16384) -> int:
+	if !ClassDB.class_exists(&"RenderingDevice"):
+		return fallback
+	var rendering_device: Object = RenderingServer.call(&"get_rendering_device")
+	if !rendering_device:
+		return fallback # Compatibility
+	var limit := ClassDB.class_get_integer_constant(&"RenderingDevice",
+			&"LIMIT_MAX_TEXTURE_SIZE_2D")
+	var max_size: int = rendering_device.call(&"limit_get", limit)
+	return max_size
+
+
 ## Returns what this machine's GPU and screen can carry, judged from the GPU's type ([member
 ## IVGlobal.video_adapter_type]) and the physical pixel count of the screen the main window is
 ## on. Only a discrete GPU rates above [constant GraphicsTier.LOW]; a browser, and a
 ## Compatibility run that no Forward+ run has recorded the GPU for, cannot know the type.
 static func get_graphics_tier() -> GraphicsTier:
-	if IVGlobal.video_adapter_type != RenderingDevice.DEVICE_TYPE_DISCRETE_GPU:
+	if IVGlobal.video_adapter_type != IVGlobal.DeviceType.DEVICE_TYPE_DISCRETE_GPU:
 		return GraphicsTier.LOW
 	if _get_screen_pixels() > REDUCED_TIER_SCREEN_PIXELS:
 		return GraphicsTier.REDUCED
@@ -271,8 +288,9 @@ static func get_fitted_defaults() -> Dictionary[StringName, Variant]:
 			# is always unknown and gives the limb up anyway: see Fitted defaults in
 			# GRAPHICS_PROFILING.md.
 			var atmosphere_quality := 2 if is_angle_d3d11() else 1 # min, reduced
-			if (OS.has_feature("web")
-					or IVGlobal.video_adapter_type == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU):
+			var is_integrated := (IVGlobal.video_adapter_type
+					== IVGlobal.DeviceType.DEVICE_TYPE_INTEGRATED_GPU)
+			if OS.has_feature("web") or is_integrated:
 				atmosphere_quality = 3 # off
 			fitted_defaults[&"atmosphere_quality"] = atmosphere_quality
 			fitted_defaults[&"shadow_resolution"] = 1 # 2048

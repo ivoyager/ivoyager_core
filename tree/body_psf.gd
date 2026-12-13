@@ -289,6 +289,10 @@ func _ready() -> void:
 	_color_bv_blue_ratio = 10.0 ** (-0.4 * _color_bv)
 	if _is_sun:
 		_absolute_magnitude = _body.characteristics.get(&"absolute_magnitude", NAN)
+		# A star's glare must lie over the HUDs behind it and under those in front, so its quad
+		# depth-sorts among them. See *Culling, visibility and lifecycle* in VISUAL_MODEL.md.
+		_material.render_priority = IVBodyPositionVisual.HUD_RENDER_PRIORITY
+		_material.set_shader_parameter(&"crossfade_depth_pull", 2.0 * _mean_radius)
 	_lunar_lambert = _get_phase_blend()
 	# A ringed body's own index is only part of the answer, so _refresh_color() may move
 	# this every frame; a star's and an unringed body's never moves off it.
@@ -337,6 +341,8 @@ func _update(is_drawn: bool) -> void:
 	_material.set_shader_parameter(&"apparent_magnitude", apparent_magnitude)
 	_material.set_shader_parameter(&"angular_radius", _mean_radius / camera_distance)
 	_set_rim_parameters(camera)
+	if _is_sun:
+		_set_hud_sorting_offset(camera, camera_distance)
 
 
 # Re-solves the crossfade when the exposure or the source's distance-independent
@@ -379,6 +385,16 @@ func _refresh_color(body_illuminance: float, ring_illuminance: float) -> void:
 		return
 	_applied_color_bv = color_bv
 	_material.set_shader_parameter(&"color_bv", color_bv)
+
+
+# A HUD sorts at its farwarped position and this node at its true one, so beyond the farwarp
+# start every HUD behind the star would sort in front of it.
+func _set_hud_sorting_offset(camera: Camera3D, camera_distance: float) -> void:
+	var factor := IVFarwarpManager.get_farwarp_factor(camera_distance,
+			IVFarwarpManager.farwarp_start)
+	var view_depth := (_body.global_position - camera.global_position).dot(
+			-camera.global_basis.z)
+	sorting_offset = view_depth * (1.0 - factor)
 
 
 # The body's rim, as the quad's shader needs it: where the sun is on screen, at what phase,

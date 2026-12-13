@@ -49,7 +49,7 @@ const DEFAULT_SUPERSAMPLE := 4
 const NORMAL_RESIDUAL_SCALE := 1.0
 
 const _SHADER: Shader = preload("equirect_to_cube.gdshader")
-const _MAX_DIMENSION_FALLBACK := 16384 # Compatibility has no RenderingDevice to ask
+const _MAX_DIMENSION_FALLBACK := 16384 # where the renderer can't say, as Compatibility can't
 
 var _sub_viewport: SubViewport
 var _color_rect: ColorRect
@@ -73,9 +73,12 @@ static func face_size_for(source_width: int) -> int:
 ## being the only size the importer stores without upscaling (see [method face_size_for]).
 static func max_face_size() -> int:
 	var limit := _MAX_DIMENSION_FALLBACK
-	var rendering_device := RenderingServer.get_rendering_device()
-	if rendering_device:
-		limit = rendering_device.limit_get(RenderingDevice.LIMIT_MAX_TEXTURE_SIZE_2D)
+	# Naming RenderingDevice would fail to parse in a build without it (the web editor).
+	if ClassDB.class_exists(&"RenderingDevice"):
+		var rendering_device: Object = RenderingServer.call(&"get_rendering_device")
+		if rendering_device:
+			limit = rendering_device.call(&"limit_get", ClassDB.class_get_integer_constant(
+					&"RenderingDevice", &"LIMIT_MAX_TEXTURE_SIZE_2D"))
 	@warning_ignore("integer_division")
 	var face := nearest_po2(limit / 3)
 	if face * 3 > limit: # nearest_po2 rounds UP, so it can overshoot the limit

@@ -64,6 +64,10 @@ const _CHANNEL_BIT_WIDTH := 10 # 1024 values, the half-float steps in the broadc
 const _CHANNEL_MASK := (1 << _CHANNEL_BIT_WIDTH) - 1
 const _ID_BIT_WIDTH := _CHANNEL_BIT_WIDTH * 3 # 30 bits across R, G, B
 const _ID_MAX := (1 << _ID_BIT_WIDTH) - 1
+# By path, never by class name: the effect names RenderingDevice, so it fails to parse in a build
+# without one (every web export), and naming it would fail this script there too.
+const _EFFECT_SCRIPT_PATH := ("res://addons/ivoyager_core/program_components/"
+		+ "fragment_id_compositor_effect.gd")
 
 
 ## Tunes the loss of current id by time. OK to change at runtime.
@@ -87,7 +91,7 @@ var fragment_data: Dictionary[int, Array] = {}
 
 var _world_controller: IVWorldController
 var _camera: Camera3D
-var _effect: IVFragmentIDCompositorEffect
+var _effect: CompositorEffect # an IVFragmentIDCompositorEffect
 var _drop_frame_counter := 0
 var _drop_mouse_coord := Vector2.ZERO
 
@@ -131,8 +135,9 @@ func _ready() -> void:
 		queue_free()
 		return
 	assert(fragment_range >= 0 and fragment_range % 3 == 0)
-	_effect = IVFragmentIDCompositorEffect.new(fragment_range)
-	_effect.fragment_decoded.connect(_on_fragment_decoded)
+	var effect_script: GDScript = load(_EFFECT_SCRIPT_PATH)
+	_effect = effect_script.new(fragment_range)
+	_effect.connect(&"fragment_decoded", _on_fragment_decoded)
 	_apply_fragment_range()
 	IVGlobal.viewport_size_changed.connect(_on_viewport_size_changed)
 	IVStateManager.about_to_free_procedural_nodes.connect(_clear_procedural)
@@ -158,7 +163,7 @@ func _process(_delta: float) -> void:
 			* buffer_size / window_pixels).floor())
 	RenderingServer.global_shader_parameter_set(&"iv_mouse_fragcoord",
 			Vector2(mouse_pixel) + Vector2(0.5, 0.5))
-	_effect.set_probe_pixel(mouse_pixel)
+	_effect.call(&"set_probe_pixel", mouse_pixel)
 
 
 # *****************************************************************************
@@ -206,7 +211,7 @@ func _apply_fragment_range() -> void:
 	var display_scale := IVGlobal.get_window().content_scale_factor
 	var scaled_range := 3 * roundi(fragment_range * display_scale / 3.0)
 	RenderingServer.global_shader_parameter_set(&"iv_fragment_id_range", float(scaled_range))
-	_effect.set_fragment_range(scaled_range)
+	_effect.call(&"set_fragment_range", scaled_range)
 
 
 func _on_run_state_changed(running: bool) -> void:

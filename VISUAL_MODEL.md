@@ -722,10 +722,15 @@ symbol, label and orbit line: hidden when too close (`_min_hud_dist`, the `hide_
 and when not **visually separate** — closer than its own orbit size times a multiplier —
 so moon HUDs collapse away as the camera pulls back from their system. Orbit size alone
 decides that reach, so a gas giant's irregular moons, whose orbits are wide, show from the
-inner planets. HUD symbol and
+inner planets. A spacecraft in a trajectory segment drawn as part of its trajectory line,
+whose frame is above its current parent's (`IVBody.get_path_frame()`), is always separate,
+so it stays on its line through a flyby; in a parking or capture orbit it is held to the
+moon rule. HUD symbol and
 name render at `HUD_RENDER_PRIORITY` (20), above the highest shell priority, because
 transparent surfaces sort by priority before depth and a HUD at 0 blends under its
-planet's cloud deck.
+planet's cloud deck. A star's PSF quad renders there too, so its glare depth-sorts among the
+HUDs: over a label behind the star, under one in front. A HUD sorts at its farwarped position,
+so the quad takes a `sorting_offset` that sorts it at the star's farwarped depth.
 
 **Headless mode.** Where nothing can be drawn, in a run with `--headless` or on the dummy
 renderer, `IVCoreSettings.headless_mode` builds none of this document's machinery, so a test
@@ -963,7 +968,13 @@ out of the middle of its own crossfade. So a **lit disc discards at one threshol
 `IVBodyPSF` collapses the ramp (`HANDOFF_STEP_RATIO`) so that threshold and the core's
 onset coincide — neither a gap nor a double-count, and the trade happens at a size the
 solve has already matched. Only a shell that is *already* transparent — a cloud deck, a
-limb, an emissive star disc — can afford to crossfade, and those still do.
+limb, an emissive star disc — can afford to crossfade, and those still do. The star disc
+writes depth all the same (`depth_draw_always`, so HUDs behind the sun stay hidden), and a
+star's quad draws after it, at the HUDs' priority (*Culling, visibility and lifecycle*). While
+the disc is not fully drawn the quad therefore stands two radii toward the camera
+(`crossfade_depth_pull`), or the disc's depth would punch out the core it is fading into — a
+dark hole in the sun's centre through the whole trade; once the disc is whole, the quad
+stands back and the disc hides the glare across its own face.
 Each shader resolves the pixel radius against its **own** `VIEWPORT_SIZE`, so an
 off-screen capture fades at its own buffer's scale rather than the main window's — the
 same reason nothing viewport-dependent is allowed on the CPU side here.
@@ -1603,6 +1614,17 @@ this is the spatial one.
   104 of 177 moons carry no albedo at all, and the phase law needs the body's surface
   BRDF. The named asteroids are the cheapest next step — all five are non-lazy and carry
   both an albedo and an explicit `magnitude` (H).
+- **A name's outline goes black over the sun's disc when the name is in front of it.** A
+  `Label3D` draws its outline and glyphs as two layers at two fixed priorities
+  (`HUD_RENDER_PRIORITY` − 1 and `HUD_RENDER_PRIORITY`), and a star's quad sorts at the
+  glyphs' priority, so every outline paints before the glare. Outside the disc the glare
+  washes the outline out; over a fully drawn disc the quad stands behind the disc's depth
+  (*How a shell leaves*), so the outline stays black there, a font-shaped dark patch on the
+  sun. Seen only while the disc is whole and a few pixels across (full screen at render
+  scale 85 % or more, the sun at ~2 au). Left in deliberately: putting the quad at the
+  outlines' priority instead brings back glyphs drawn over the glare of labels behind the
+  sun, which is far more common. The real fix draws a name's outline and glyphs in one
+  pass, at one priority, with a text shader of our own.
 - **Analytic-shadow receiver gaps.** A body whose material never opts in gets no
   eclipse, transit or ring shading on its surface: the five packed `.glb` bodies and
   every `FALLBACK`-class moon (both on `StandardMaterial3D` — the same two classes the

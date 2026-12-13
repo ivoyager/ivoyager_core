@@ -7,9 +7,9 @@ File format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 See cloning and downloading instructions [here](https://www.ivoyager.dev/developers/).
 
 
-## [v0.2.3] - UNRELEASED
+## [v0.2.3] - 2026-12-13
 
-Under development using Godot 4.8.
+Released using Godot 4.8.
 
 ### Added
 * Automation: Core's singletons, program objects, bodies, orbits, views and HUD states declare what an automation client, such as the Assistant plugin, may read and call, in `AUTOMATION_METHODS`, `AUTOMATION_PROPERTIES` and `AUTOMATION_KEY` constants, marking in `AUTOMATION_USER_METHODS` and `AUTOMATION_USER_PROPERTIES` those a user's assistant may also use, with gates in `is_automation_available()`. IVStateManager declares the lifecycle in `AUTOMATION_LIFECYCLE`, and IVGlobal names program objects by role in `get_automation_objects()`. The declared members are public API; see the Assistant plugin's SPECIFICATION.md §11.
@@ -53,6 +53,9 @@ Under development using Godot 4.8.
 * `IMAGE_ENHANCEMENT_EXPLORATION.md`; its findings are summarized in VISUAL_MODEL.md, "Close-range detail".
 
 ### Fixed
+* Under the Compatibility renderer the sun showed a black disc at its centre while its disc handed off to its point (about 1.3–3 AU in a small window, 3–7 AU full screen): the disc's depth hid its IVBodyPSF quad, which drew after it.
+* The sun's glare drew under the names and symbols of bodies behind it. A star's IVBodyPSF quad now renders at `IVBodyPositionVisual.HUD_RENDER_PRIORITY`, sorting among the HUDs, and stands in front of its disc while the disc fades (new `body_psf.gdshader` uniform `crossfade_depth_pull`).
+* Web exports built with Godot 4.8 failed at startup with a cascade of script errors: its web templates have no `RenderingDevice`, and Core scripts that named it could not parse. `IVGlobal.video_adapter_type` now holds new enum `IVGlobal.DeviceType`, with the engine's values, and new `IVGraphicsManager.get_max_texture_size()` asks the GPU where a renderer can.
 * A failed assets download, such as a 404, was reported as an unreadable zip archive and left the download in the temp directory, and a successful install ended in a script error as the editor restarted.
 * Core's `views.tsv` named its time-direction column `is_reversed` where IVTableViewBuilder reads `reversed_time`, so a default view could not set reversed time.
 * Sleeping moons shadowed their planets from frozen positions, the planetary-mass moons drew no point of light from outside their planet's system, and a followed spacecraft entering a planet's system (New Horizons at Pluto) left that system's moons asleep.
@@ -545,7 +548,7 @@ Requires plugin [ivoyager_table_reader](https://github.com/ivoyager/ivoyager_tab
 ##
 I, Voyager projects v0.0.16 and earlier used a different core submodule [ivoyager](https://github.com/ivoyager/ivoyager) (now depreciated); see previous changelog [here](https://github.com/ivoyager/ivoyager/blob/master/CHANGELOG.md).
 
-[v0.2.3]: https://github.com/ivoyager/ivoyager_core/compare/v0.2.2...HEAD
+[v0.2.3]: https://github.com/ivoyager/ivoyager_core/compare/v0.2.2...v0.2.3
 [v0.2.2]: https://github.com/ivoyager/ivoyager_core/compare/v0.2.1...v0.2.2
 [v0.2.1]: https://github.com/ivoyager/ivoyager_core/compare/v0.2...v0.2.1
 [v0.2]: https://github.com/ivoyager/ivoyager_core/compare/v0.1.2...v0.2

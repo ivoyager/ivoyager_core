@@ -44,6 +44,10 @@ extends CompositorEffect
 ## WARNING: All [RenderingDevice] work happens on the render thread.
 ## [signal fragment_decoded] is hopped to the main thread before emit.[br][br]
 ##
+## WARNING: This script does not parse in a build without [RenderingDevice]
+## (every web export), and neither does any script that names this class. Load it
+## by path, as [IVFragmentIdentifier] does.[br][br]
+##
 ## WARNING: CompositorEffect is currently marked @experimental. It's possible
 ## that API might change, although the capabilities are unlikely to go away.[br][br]
 ##

@@ -112,6 +112,19 @@ enum PersistMode {
 }
 
 
+## Duplicated from [enum RenderingDevice.DeviceType], with the same values, for
+## [member video_adapter_type]. Use it in place of the engine's enum, which a build
+## without [RenderingDevice] (every web export) does not have: a script that names
+## [RenderingDevice] fails to parse there.
+enum DeviceType {
+	DEVICE_TYPE_OTHER,
+	DEVICE_TYPE_INTEGRATED_GPU,
+	DEVICE_TYPE_DISCRETE_GPU,
+	DEVICE_TYPE_VIRTUAL_GPU,
+	DEVICE_TYPE_CPU,
+}
+
+
 ## Persist mode for the ivoyager_save plugin. Safe to use if plugin is not present.
 const NO_PERSIST := PersistMode.NO_PERSIST
 ## Persist mode for the ivoyager_save plugin. Safe to use if plugin is not present.
@@ -190,7 +203,7 @@ var ivoyager_config: ConfigFile = IVPluginUtils.get_config_with_override(
 ## Indicates project running with Compatibility renderer. Read only!
 var is_gl_compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 ## The GPU's type, e.g. for choosing defaults on integrated graphics. The
-## Compatibility renderer reports [constant RenderingDevice.DEVICE_TYPE_OTHER]
+## Compatibility renderer reports [constant DeviceType.DEVICE_TYPE_OTHER]
 ## whatever the GPU, so there this is the type the last Forward+ run recorded (see
 ## [constant VIDEO_ADAPTER_TYPE_SETTING]), or DEVICE_TYPE_OTHER if none has, as
 ## on the web. Read only!
@@ -198,12 +211,13 @@ var video_adapter_type := _get_video_adapter_type()
 
 
 
-static func _get_video_adapter_type() -> RenderingDevice.DeviceType:
+static func _get_video_adapter_type() -> DeviceType:
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
-		return RenderingServer.get_video_adapter_type()
+		var reported: int = RenderingServer.get_video_adapter_type()
+		return reported as DeviceType
 	var recorded: int = ProjectSettings.get_setting(VIDEO_ADAPTER_TYPE_SETTING,
-			RenderingDevice.DEVICE_TYPE_OTHER)
-	return recorded as RenderingDevice.DeviceType
+			DeviceType.DEVICE_TYPE_OTHER)
+	return recorded as DeviceType
 
 
 func _enter_tree() -> void:
