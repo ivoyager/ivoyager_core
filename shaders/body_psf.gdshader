@@ -117,6 +117,10 @@ uniform float color_bv = 0.63;            // B-V -> source color, through the fi
 uniform float angular_radius = 0.0;       // body radius / camera distance; the LOD ramp's input
 uniform float handoff_low = 1.0;          // px radius at/below which this fully replaces the disc
 uniform float handoff_high = 2.5;         // px at/above which the disc fully replaces this core
+// How far toward the camera the quad stands while its disc is not fully drawn, in true length
+// units; zero but for a star. A star's disc writes depth, and IVBodyPSF draws its quad after
+// the disc, so unpulled the disc would hide the core it is fading into.
+uniform float crossfade_depth_pull = 0.0;
 
 // THE BODY'S RIM, as this quad needs it; IVBodyPSF sets all six each frame.
 //
@@ -281,7 +285,15 @@ void vertex() {
 	v_offset = VERTEX.xy;
 	// The body itself sits at the mesh origin. Project THAT, then push the corner out in
 	// clip space, so the quad is camera-facing and sized in pixels at any orientation.
-	vec3 view_position = farwarp((MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz);
+	float pixel_radius = body_pixel_radius(angular_radius, PROJECTION_MATRIX[1][1],
+			VIEWPORT_SIZE.y);
+	float disc_weight = body_disc_weight(pixel_radius, handoff_low, handoff_high);
+	vec3 true_view_position = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	if (disc_weight < 1.0 && crossfade_depth_pull > 0.0) {
+		float true_distance = length(true_view_position);
+		true_view_position *= max(1.0 - crossfade_depth_pull / true_distance, 1e-3);
+	}
+	vec3 view_position = farwarp(true_view_position);
 	vec4 center = PROJECTION_MATRIX * vec4(view_position, 1.0);
 	// Unclamped, and both compensations belong here rather than in the fragment: a source
 	// brightened by a zoom or a taller render must saturate a correspondingly wider core --
@@ -298,10 +310,7 @@ void vertex() {
 	// not fade, because the crossfade decides whether the camera RESOLVES the body and glare
 	// is the imaging system's, not the subject's. A resolved body glares harder, not less --
 	// unless its glare_retires.
-	float pixel_radius = body_pixel_radius(angular_radius, PROJECTION_MATRIX[1][1],
-			VIEWPORT_SIZE.y);
-	v_intensity = intensity * (1.0 - body_disc_weight(pixel_radius, handoff_low,
-			handoff_high));
+	v_intensity = intensity * (1.0 - disc_weight);
 	// Both screen directions arrive in the camera's own terms (+Y up) while the corner offsets
 	// below are clip space, whose +Y points DOWN under Vulkan and up under GL. Unsigned they land
 	// mirrored across the body on one renderer of the two -- a second light on the dark limb.
@@ -399,8 +408,7 @@ void vertex() {
 	v_rim_reach = 0.0;
 	if (limb_area_px > 0.0 && disc_integral > 0.0 && limb_sun_tangent > 0.0
 			&& sun_angles_peak.y > 0.0) {
-		v_rim_amplitude = intensity * TAU * psf_sigma * psf_sigma
-				* body_disc_weight(pixel_radius, handoff_low, handoff_high)
+		v_rim_amplitude = intensity * TAU * psf_sigma * psf_sigma * disc_weight
 				/ (limb_area_px * disc_integral);
 		// Reach by the same size law the core and the field's stars take, evaluated on the
 		// brightest place the spread has: the lit limb, where its own Gaussian starts.

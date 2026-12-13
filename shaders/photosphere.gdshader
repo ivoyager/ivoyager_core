@@ -25,9 +25,8 @@ shader_type spatial;
 // depth at all -- occlusion then reduces to paint order, and anything at a higher
 // render_priority draws straight through the star. Body name labels and symbols sit at
 // IVBodyPositionVisual.HUD_RENDER_PRIORITY, so they labelled bodies that were behind the sun.
-// It holds only while the IVBodyPSF quad paints BEFORE this disc, or the disc's depth punches
-// the quad's core out mid-crossfade; IVShellsModel sun-mode guarantees that order (see
-// *How a shell leaves* in VISUAL_MODEL.md).
+// The IVBodyPSF quad draws after this disc, and stands in front of it while the disc fades
+// (see *How a shell leaves* in VISUAL_MODEL.md).
 render_mode unshaded, skip_vertex_transform, depth_draw_always;
 
 // Near representation of an in-scene star ("sun"): the solid IVShellsModel surface

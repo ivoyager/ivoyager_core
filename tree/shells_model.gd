@@ -404,9 +404,6 @@ func _enter_sun_mode() -> void:
 	# the same settings object.
 	_psf_settings = IVGlobal.program[&"PSFSettings"]
 	_psf_settings.changed.connect(_on_psf_settings_changed)
-	# The disc writes depth, so its IVBodyPSF quad must paint first; the two share a node
-	# origin, a sort tie. See *How a shell leaves* in VISUAL_MODEL.md.
-	sorting_offset = _mean_radius
 	if _disc_material:
 		_disc_material.set_shader_parameter(&"color_bv", _sun_bv)
 		# Nonphysical placeholder; the first LOD frame applies the mode-correct

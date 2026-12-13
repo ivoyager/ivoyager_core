@@ -728,7 +728,9 @@ so it stays on its line through a flyby; in a parking or capture orbit it is hel
 moon rule. HUD symbol and
 name render at `HUD_RENDER_PRIORITY` (20), above the highest shell priority, because
 transparent surfaces sort by priority before depth and a HUD at 0 blends under its
-planet's cloud deck.
+planet's cloud deck. A star's PSF quad renders there too, so its glare depth-sorts among the
+HUDs: over a label behind the star, under one in front. A HUD sorts at its farwarped position,
+so the quad takes a `sorting_offset` that sorts it at the star's farwarped depth.
 
 **Headless mode.** Where nothing can be drawn, in a run with `--headless` or on the dummy
 renderer, `IVCoreSettings.headless_mode` builds none of this document's machinery, so a test
@@ -967,10 +969,12 @@ out of the middle of its own crossfade. So a **lit disc discards at one threshol
 onset coincide — neither a gap nor a double-count, and the trade happens at a size the
 solve has already matched. Only a shell that is *already* transparent — a cloud deck, a
 limb, an emissive star disc — can afford to crossfade, and those still do. The star disc
-writes depth all the same (`depth_draw_always`, so HUDs behind the sun stay hidden), which is
-safe only because its quad paints first: the two share a node origin, a sort tie that
-Compatibility broke the wrong way — a dark hole in the sun's centre through the whole trade —
-so sun-mode sorts the disc at its near surface (`sorting_offset` = its radius).
+writes depth all the same (`depth_draw_always`, so HUDs behind the sun stay hidden), and a
+star's quad draws after it, at the HUDs' priority (*Culling, visibility and lifecycle*). While
+the disc is not fully drawn the quad therefore stands two radii toward the camera
+(`crossfade_depth_pull`), or the disc's depth would punch out the core it is fading into — a
+dark hole in the sun's centre through the whole trade; once the disc is whole, the quad
+stands back and the disc hides the glare across its own face.
 Each shader resolves the pixel radius against its **own** `VIEWPORT_SIZE`, so an
 off-screen capture fades at its own buffer's scale rather than the main window's — the
 same reason nothing viewport-dependent is allowed on the CPU side here.
