@@ -325,7 +325,7 @@ func _update_awake(camera: Camera3D, camera_position: Vector3) -> void:
 		var body_position := body.global_position
 		var camera_dist := camera_position.distance_to(body_position)
 		var trajectory := body.get_trajectory()
-		var is_separable := ((trajectory and trajectory.get_lca() != body.parent)
+		var is_separable := (!body.parent or (trajectory and trajectory.get_lca() != body.parent)
 				or camera_dist < body.position.length() * separation_multiplier)
 		body.set_huds_visible(is_separable and camera_dist > _min_hud_distances[i])
 		if !is_separable or camera.is_position_behind(body_position):
