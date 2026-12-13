@@ -53,6 +53,7 @@ Under development using Godot 4.8.
 * `IMAGE_ENHANCEMENT_EXPLORATION.md`; its findings are summarized in VISUAL_MODEL.md, "Close-range detail".
 
 ### Fixed
+* Web exports built with Godot 4.8 failed at startup with a cascade of script errors: its web templates have no `RenderingDevice`, and Core scripts that named it could not parse. `IVGlobal.video_adapter_type` now holds new enum `IVGlobal.DeviceType`, with the engine's values, and new `IVGraphicsManager.get_max_texture_size()` asks the GPU where a renderer can.
 * A failed assets download, such as a 404, was reported as an unreadable zip archive and left the download in the temp directory, and a successful install ended in a script error as the editor restarted.
 * Core's `views.tsv` named its time-direction column `is_reversed` where IVTableViewBuilder reads `reversed_time`, so a default view could not set reversed time.
 * Sleeping moons shadowed their planets from frozen positions, the planetary-mass moons drew no point of light from outside their planet's system, and a followed spacecraft entering a planet's system (New Horizons at Pluto) left that system's moons asleep.

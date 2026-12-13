@@ -174,7 +174,7 @@ func capture_image() -> Image:
 	var aspect_index: int = IVSettingsManager.get_setting(&"screenshot_aspect")
 	var output_size := get_output_size(width, aspect_index, source_size)
 	var render_size := _get_render_size(output_size, source_size)
-	var limit := _get_max_render_dimension()
+	var limit := IVGraphicsManager.get_max_texture_size()
 	if render_size.x > limit or render_size.y > limit:
 		push_error(("IVScreenshotManager: a %s x %s image needs a %s x %s render, over this " +
 				"GPU's %s px limit. Reduce Width, or pick an aspect nearer the window's.")
@@ -326,16 +326,6 @@ func _render_once(sub_viewport: SubViewport) -> Image:
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	return sub_viewport.get_texture().get_image()
-
-
-# The Compatibility renderer has no RenderingDevice to ask, so fall back to the size every
-# mainstream GPU meets.
-func _get_max_render_dimension() -> int:
-	const FALLBACK := 16384
-	var rendering_device := RenderingServer.get_rendering_device()
-	if !rendering_device:
-		return FALLBACK
-	return rendering_device.limit_get(RenderingDevice.LIMIT_MAX_TEXTURE_SIZE_2D)
 
 
 # Environment adjustments are the only brightness stage that runs after tonemapping, and after
