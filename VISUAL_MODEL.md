@@ -722,7 +722,10 @@ symbol, label and orbit line: hidden when too close (`_min_hud_dist`, the `hide_
 and when not **visually separate** — closer than its own orbit size times a multiplier —
 so moon HUDs collapse away as the camera pulls back from their system. Orbit size alone
 decides that reach, so a gas giant's irregular moons, whose orbits are wide, show from the
-inner planets. HUD symbol and
+inner planets. A spacecraft in a trajectory segment drawn as part of its trajectory line,
+whose frame is above its current parent's (`IVBody.get_path_frame()`), is always separate,
+so it stays on its line through a flyby; in a parking or capture orbit it is held to the
+moon rule. HUD symbol and
 name render at `HUD_RENDER_PRIORITY` (20), above the highest shell priority, because
 transparent surfaces sort by priority before depth and a HUD at 0 blends under its
 planet's cloud deck.

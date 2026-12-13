@@ -324,8 +324,8 @@ func _update_awake(camera: Camera3D, camera_position: Vector3) -> void:
 			continue # set_sleeping() dropped its HUDs; a lifespan-hidden body keeps its own
 		var body_position := body.global_position
 		var camera_dist := camera_position.distance_to(body_position)
-		var trajectory := body.get_trajectory()
-		var is_separable := (!body.parent or (trajectory and trajectory.get_lca() != body.parent)
+		# A trajectory line drawn above the parent's frame shows the craft at that frame's scale.
+		var is_separable := (!body.parent or body.get_path_frame() != body.parent
 				or camera_dist < body.position.length() * separation_multiplier)
 		body.set_huds_visible(is_separable and camera_dist > _min_hud_distances[i])
 		if !is_separable or camera.is_position_behind(body_position):
