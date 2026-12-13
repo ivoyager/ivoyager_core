@@ -49,7 +49,7 @@ Released using Godot 4.8.
 * Core's SpinBoxes (IVExposureControl, IVFocalLengthControl, IVHUDsBox and IVOptionsPopup's `option_control_properties`) use Godot 4.8's `SpinBox.format` in place of the deprecated `prefix` and `suffix`.
 
 ### Removed
-* [API breaking] 171 text keys that nothing in Core displays, from `gui_text.csv`, `hints_text.csv` and `long_text.csv`, with their rows in `wiki_extras.tsv`. A project that displayed one adds it to its own translation.
+* [API breaking] 175 text keys that nothing in Core displays, from `gui_text.csv`, `hints_text.csv` and `long_text.csv`, with their rows in `wiki_extras.tsv`. A project that displayed one adds it to its own translation.
 * `IMAGE_ENHANCEMENT_EXPLORATION.md`; its findings are summarized in VISUAL_MODEL.md, "Close-range detail".
 
 ### Fixed
@@ -69,7 +69,6 @@ Released using Godot 4.8.
 * IVHotkeyDialog named the action that already uses a key by its text key (e.g., "LABEL_TOGGLE_PAUSE").
 * IVWikiManager asserted on a language in `table_fields` whose page-title field the project hadn't loaded, and gave no page where the current language lacked a title though `has_page()` promised a fallback. Both now get the `fallback_language_code` page.
 * Composition data: Venus's sulfur dioxide was misspelled, a stray comma split Mars's semiheavy water (HDO) into two species, and Mars's xenon was rounded to 0.1 ppm from NASA's 0.08.
-* `TXT_PWA_UPDATE_AVAILABLE` told the user to press 'Continue', a button the web update prompt doesn't have.
 * An editor start printed a burst of `Unrecognized UID` and `Failed to create an autoload` errors: the editor plugin re-added its autoloads while the editor's first file scan had emptied the UID database. It now waits for the scan to end.
 * IVSBGFinisher constructed `replacement_sbg_orbits_visual_class` and `replacement_sbg_positions_visual_class` without the group they draw.
 * IVSpeedManager: a speed set without easing while an ease was underway was replaced by the ease's target when the ease finished.

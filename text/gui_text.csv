@@ -27,7 +27,6 @@ BUTTON_QUIT,Quit,Beenden
 BUTTON_RESTORE_DEFAULT,Restore Default,Standard
 BUTTON_RESTORE_DEFAULTS,Restore Defaults,Standardwerte
 BUTTON_RESUME,Resume,Fortsetzen
-BUTTON_RUN_WITHOUT_UPDATE,Run without update,Ohne Update starten
 BUTTON_SAVE,Save,Speichern
 BUTTON_SAVE_AS,Save As,Speichern unter
 BUTTON_SAVE_CURRENT,Save Current,Aktuelle speichern
@@ -35,7 +34,6 @@ BUTTON_SET,Set,Setzen
 BUTTON_SHOW_ALL_HUDS,SHOW,ZEIGEN
 BUTTON_SHOW_GUI,Show GUI,GUI zeigen
 BUTTON_START,Start,Start
-BUTTON_UPDATE,Update,Aktualisieren
 BUTTON_USE_RECOMMENDED,Use Recommended,Empfohlene verwenden
 CKBX_CAMERA_LOCK,Camera Lock,Kamera folgt
 CKBX_COLORS,Colors,Farben
@@ -242,7 +240,6 @@ LABEL_TRACE_PRESSURE_HIGH,Trace Pressure (High),Spurendruck (hoch)
 LABEL_TRACE_PRESSURE_LOW,Trace Pressure (Low),Spurendruck (niedrig)
 LABEL_TRANSFER_TIME,Transfer Time (sec),Flugzeit (s)
 LABEL_UP,Up,Hoch
-LABEL_UPDATE_RESTART_Q,Update and Restart?,Aktualisieren und neu starten?
 LABEL_VELOCITY_VS_CMB,Velocity vs CMB,Geschw. ggü. CMB
 LABEL_VELOCITY_VS_NEAR_STARS,Velocity vs Near Stars,Geschw. ggü. nahen Sternen
 LABEL_VIEW1,View1,Ansicht1
